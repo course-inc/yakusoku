@@ -81,3 +81,19 @@ cargo test
 ```bash
 npm --prefix ui test
 ```
+
+## デプロイ（Tachyon Cloud Apps）
+
+`tachyon.yaml` で course 社テナント（`tn_01m71hyn06c1mpz8y22ywn8qq3`）に 2 つのアプリを置いています。
+main に push すると、変更があった方のアプリだけが再ビルドされます。
+
+| アプリ | 種類 | URL |
+| --- | --- | --- |
+| `yakusoku` | Cloudflare Worker（画面） | https://yakusoku.txcloud.app |
+| `yakusoku-api` | Lambda（API） | https://yakusoku-api.txcloud.app |
+
+manifest を変えたときの反映方法:
+
+```bash
+tachyon manifest apply -f tachyon.yaml --profile admin --tenant-id tn_01m71hyn06c1mpz8y22ywn8qq3
+```
