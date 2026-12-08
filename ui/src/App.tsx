@@ -11,6 +11,7 @@ import {
   type Profile,
 } from './auth/session'
 import { FeeDetailPage, FeeListPage, NewFeePage } from './fees/pages'
+import { currentRoute, migrateHashRoute, navigate, onRouteChange } from './navigate'
 
 type AuthState =
   | { status: 'booting' }
@@ -19,20 +20,18 @@ type AuthState =
   | { status: 'selecting'; profile: Profile }
   | { status: 'ready'; profile: Profile; tenant: AuthTenant }
 
-function useHashRoute() {
-  const read = () => window.location.hash.replace(/^#\/?/, '')
-  const [route, setRoute] = useState(read)
-  useEffect(() => {
-    const onChange = () => setRoute(read())
-    window.addEventListener('hashchange', onChange)
-    return () => window.removeEventListener('hashchange', onChange)
-  }, [])
+function useRoute() {
+  const [route, setRoute] = useState(() => {
+    migrateHashRoute()
+    return currentRoute()
+  })
+  useEffect(() => onRouteChange(() => setRoute(currentRoute())), [])
   return route
 }
 
 export function App() {
   const [auth, setAuth] = useState<AuthState>({ status: 'booting' })
-  const route = useHashRoute()
+  const route = useRoute()
 
   const expire = useCallback(() => {
     session.signOut()
@@ -102,7 +101,16 @@ export function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <a href="#/" className="brand">キャンセル料</a>
+        <a
+          href="/"
+          className="brand"
+          onClick={event => {
+            event.preventDefault()
+            navigate('')
+          }}
+        >
+          キャンセル料
+        </a>
         <span className="tenant">{auth.tenant.name}</span>
         <span className="spacer" />
         {auth.profile.tenants.length > 1 ? (
