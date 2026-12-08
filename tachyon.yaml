@@ -1,0 +1,76 @@
+apiVersion: apps.tachy.one/v1alpha
+kind: CloudApps
+metadata:
+  name: yakusoku
+  tenantId: tn_01m71hyn06c1mpz8y22ywn8qq3
+spec:
+  apps:
+    # --- React UI — Vite SPA on Worker Static Assets.
+    # Logs in to the TACHYON Cognito user pool directly (USER_PASSWORD_AUTH)
+    # and sends the access token to yakusoku-api.
+    - name: yakusoku
+      repository:
+        url: https://github.com/course-inc/yakusoku
+        owner: course-inc
+        name: yakusoku
+        defaultBranch: main
+      rootDirectory: ui
+      framework: worker
+      deploymentTarget: cloudflare_workers
+      watchPaths:
+        - ui/**
+      build:
+        installCommand: node --version && npm ci --no-audit --no-fund
+        command: npm run build
+        outputDirectory: dist
+        nodeVersion: "24.22.1"
+      envVars:
+        # Cognito client IDs are public identifiers (shared with courseboard).
+        # Never add a client secret to this browser build.
+        - name: VITE_COGNITO_CLIENT_ID
+          value: 5oafg9ptonbjumdh1pc7khirp1
+        - name: VITE_COGNITO_REGION
+          value: ap-northeast-1
+        - name: VITE_API_BASE_URL
+          value: https://yakusoku-api.txcloud.app
+
+    # --- Rust API — AWS Lambda. Verifies the Cognito access token and
+    # forwards it to Field's /v1/cancellation-fees. No database.
+    - name: yakusoku-api
+      repository:
+        url: https://github.com/course-inc/yakusoku
+        owner: course-inc
+        name: yakusoku
+        defaultBranch: main
+      rootDirectory: ""
+      framework: cargo_lambda
+      deploymentTarget: lambda
+      readinessProof:
+        path: /healthz
+        expectedStatus: 200
+        expectedBody: ok
+      watchPaths:
+        - Cargo.toml
+        - Cargo.lock
+        - rust-toolchain.toml
+        - bin/**
+        - src/**
+      build:
+        installCommand: >-
+          CARGO_HOME=/usr/local/cargo rustup toolchain install nightly-2026-06-04 --profile minimal
+          --component rustfmt --component clippy --target aarch64-unknown-linux-gnu
+        package: yakusoku
+        binary: lambda-yakusoku
+        release: true
+        arch: arm64
+      envVars:
+        - name: OIDC_ISSUER_URL
+          value: https://cognito-idp.ap-northeast-1.amazonaws.com/ap-northeast-1_8Ga4bK5M4
+        - name: EXPECTED_AUDIENCE
+          value: 5oafg9ptonbjumdh1pc7khirp1
+        - name: EXPECTED_CLIENT_ID
+          value: 5oafg9ptonbjumdh1pc7khirp1
+        - name: TACHYON_FIELD_API_URL
+          value: https://tachyon-field-api.txcloud.app
+        - name: YAKUSOKU_ALLOWED_ORIGINS
+          value: https://yakusoku.txcloud.app

@@ -1,0 +1,204 @@
+import { FormEvent, useCallback, useEffect, useState } from 'react'
+import { configureApi } from './api'
+import {
+  isDevelopmentAuth,
+  loadProfile,
+  rememberedTenantId,
+  rememberTenantId,
+  session,
+  UnauthorizedError,
+  type AuthTenant,
+  type Profile,
+} from './auth/session'
+import { FeeDetailPage, FeeListPage, NewFeePage } from './fees/pages'
+
+type AuthState =
+  | { status: 'booting' }
+  | { status: 'anonymous'; message?: string }
+  | { status: 'error'; message: string }
+  | { status: 'selecting'; profile: Profile }
+  | { status: 'ready'; profile: Profile; tenant: AuthTenant }
+
+function useHashRoute() {
+  const read = () => window.location.hash.replace(/^#\/?/, '')
+  const [route, setRoute] = useState(read)
+  useEffect(() => {
+    const onChange = () => setRoute(read())
+    window.addEventListener('hashchange', onChange)
+    return () => window.removeEventListener('hashchange', onChange)
+  }, [])
+  return route
+}
+
+export function App() {
+  const [auth, setAuth] = useState<AuthState>({ status: 'booting' })
+  const route = useHashRoute()
+
+  const expire = useCallback(() => {
+    session.signOut()
+    configureApi(null, () => {})
+    setAuth({ status: 'anonymous', message: 'ログインの有効期限が切れました。もう一度ログインしてください。' })
+  }, [])
+
+  const enter = useCallback(async () => {
+    if (!session.hasSession()) {
+      setAuth({ status: 'anonymous' })
+      return
+    }
+    try {
+      const profile = await loadProfile()
+      const remembered = rememberedTenantId()
+      const tenant = profile.tenants.find(item => item.id === remembered)
+        ?? (profile.tenants.length === 1 ? profile.tenants[0] : undefined)
+      if (tenant) setAuth({ status: 'ready', profile, tenant })
+      else setAuth({ status: 'selecting', profile })
+    } catch (error) {
+      if (error instanceof UnauthorizedError) expire()
+      else setAuth({ status: 'error', message: error instanceof Error ? error.message : String(error) })
+    }
+  }, [expire])
+
+  useEffect(() => {
+    void enter()
+  }, [enter])
+
+  const tenant = auth.status === 'ready' ? auth.tenant : null
+  // Configure before children render so their first request carries the tenant.
+  configureApi(tenant, expire)
+
+  function signOut() {
+    session.signOut()
+    rememberTenantId(undefined)
+    setAuth({ status: 'anonymous' })
+  }
+
+  if (auth.status === 'booting') return <Centered><p>読み込み中…</p></Centered>
+  if (auth.status === 'anonymous') return <LoginScreen message={auth.message} onSignedIn={enter} />
+  if (auth.status === 'error') {
+    return (
+      <Centered>
+        <h1>開けませんでした</h1>
+        <p className="error">{auth.message}</p>
+        <div className="actions">
+          <button onClick={() => void enter()}>再読み込み</button>
+          <button className="secondary" onClick={signOut}>ログアウト</button>
+        </div>
+      </Centered>
+    )
+  }
+  if (auth.status === 'selecting') {
+    return (
+      <TenantPicker
+        profile={auth.profile}
+        onPick={picked => {
+          rememberTenantId(picked.id)
+          setAuth({ status: 'ready', profile: auth.profile, tenant: picked })
+        }}
+        onSignOut={signOut}
+      />
+    )
+  }
+
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <a href="#/" className="brand">キャンセル料</a>
+        <span className="tenant">{auth.tenant.name}</span>
+        <span className="spacer" />
+        {auth.profile.tenants.length > 1 ? (
+          <button className="link" onClick={() => setAuth({ status: 'selecting', profile: auth.profile })}>
+            テナント切替
+          </button>
+        ) : null}
+        <span className="user">{auth.profile.user.name}</span>
+        <button className="link" onClick={signOut}>ログアウト</button>
+      </header>
+      <main className="content" key={auth.tenant.id}>
+        {route === 'new' ? <NewFeePage />
+          : route.startsWith('fees/') ? <FeeDetailPage id={decodeURIComponent(route.slice('fees/'.length))} />
+          : <FeeListPage />}
+      </main>
+    </div>
+  )
+}
+
+function Centered({ children }: { children: React.ReactNode }) {
+  return <main className="centered"><section className="card">{children}</section></main>
+}
+
+function LoginScreen({ message, onSignedIn }: { message?: string; onSignedIn: () => Promise<void> }) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await session.signIn(username.trim(), password)
+      await onSignedIn()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setBusy(false)
+    }
+  }
+
+  if (isDevelopmentAuth()) {
+    return (
+      <Centered>
+        <h1>開発モード</h1>
+        <p>VITE_AUTH_MODE=development です。固定 bearer で API に接続します。</p>
+        <button onClick={() => void onSignedIn()}>続ける</button>
+      </Centered>
+    )
+  }
+
+  return (
+    <Centered>
+      <h1>ログイン</h1>
+      <p className="muted">TACHYON のアカウントでログインします。</p>
+      {message ? <p className="notice">{message}</p> : null}
+      <form onSubmit={submit} className="form">
+        <label>
+          メールアドレス
+          <input type="email" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required />
+        </label>
+        <label>
+          パスワード
+          <input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
+        </label>
+        {error ? <p className="error">{error}</p> : null}
+        <button type="submit" disabled={busy}>{busy ? 'ログイン中…' : 'ログイン'}</button>
+      </form>
+    </Centered>
+  )
+}
+
+function TenantPicker({ profile, onPick, onSignOut }: {
+  profile: Profile
+  onPick: (tenant: AuthTenant) => void
+  onSignOut: () => void
+}) {
+  return (
+    <Centered>
+      <h1>テナントを選択</h1>
+      {profile.tenants.length === 0 ? (
+        <p className="error">利用できるテナントがありません。TACHYON でテナントへの参加を確認してください。</p>
+      ) : (
+        <ul className="tenant-list">
+          {profile.tenants.map(tenant => (
+            <li key={tenant.id}>
+              <button className="secondary wide" onClick={() => onPick(tenant)}>
+                {tenant.name}
+                {tenant.id === profile.defaultTenantId ? <span className="badge">既定</span> : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button className="link" onClick={onSignOut}>ログアウト</button>
+    </Centered>
+  )
+}

@@ -1,0 +1,29 @@
+[package]
+name = "yakusoku"
+version = "0.1.0"
+edition = "2021"
+default-run = "yakusoku"
+
+[dependencies]
+anyhow = "1.0"
+axum = "0.7"
+clap = { version = "4.5", features = ["derive", "env"] }
+dotenvy = "0.15"
+jsonwebtoken = "9.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tokio = { version = "1.48", features = ["macros", "rt-multi-thread", "signal", "net"] }
+tower-http = { version = "0.6", features = ["cors", "fs", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+lambda_http = "0.13"
+
+[[bin]]
+name = "lambda-yakusoku"
+path = "bin/lambda.rs"
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

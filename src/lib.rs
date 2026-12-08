@@ -1,0 +1,199 @@
+pub mod auth;
+pub mod config;
+pub mod field;
+
+use std::{sync::Arc, time::Duration};
+
+use axum::{
+    body::Body,
+    extract::{Request, State},
+    http::{header, HeaderName, HeaderValue, Method, Response, StatusCode},
+    middleware::{self, Next},
+    routing::{any, get},
+    Router,
+};
+use tower_http::{
+    cors::{AllowOrigin, CorsLayer},
+    services::ServeDir,
+    trace::TraceLayer,
+};
+
+use auth::{OidcJwtVerifier, StaticBearerVerifier, TokenVerifier};
+use config::RuntimeConfig;
+use field::{caller_bearer, json_error};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub http: reqwest::Client,
+    pub field_api_url: String,
+    pub platform_id: String,
+    pub verifier: Arc<dyn TokenVerifier>,
+}
+
+pub async fn build_app(config: RuntimeConfig) -> anyhow::Result<Router> {
+    let verifier: Arc<dyn TokenVerifier> = match config.dev_bearer() {
+        Some(token) => {
+            tracing::warn!("YAKUSOKU_DEV_BEARER_TOKEN is set: OIDC verification is disabled");
+            Arc::new(StaticBearerVerifier::new(token.to_string()))
+        }
+        None => Arc::new(OidcJwtVerifier::discover(config.auth_config()?).await?),
+    };
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()?;
+    let state = AppState {
+        http,
+        field_api_url: config.field_api_url.trim_end_matches('/').to_string(),
+        platform_id: config.platform_id.clone(),
+        verifier,
+    };
+
+    let mut app = router(state);
+    if config.ui_dir.is_dir() {
+        let index = config.ui_dir.join("index.html");
+        app = app.fallback_service(
+            ServeDir::new(&config.ui_dir).fallback(tower_http::services::ServeFile::new(index)),
+        );
+    } else {
+        tracing::info!(dir = %config.ui_dir.display(), "UI directory not found; serving API only");
+    }
+    if let Some(cors) = cors_layer(&config.allowed_origins())? {
+        app = app.layer(cors);
+    }
+    Ok(app.layer(TraceLayer::new_for_http()))
+}
+
+/// The UI on Cloudflare and the API on Lambda live on different origins.
+/// Only the listed origins may call, and no cookies are involved: the bearer
+/// travels in `Authorization`.
+fn cors_layer(origins: &[String]) -> anyhow::Result<Option<CorsLayer>> {
+    if origins.is_empty() {
+        return Ok(None);
+    }
+    let origins = origins
+        .iter()
+        .map(|origin| HeaderValue::from_str(origin))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(
+        CorsLayer::new()
+            .allow_origin(AllowOrigin::list(origins))
+            .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::OPTIONS])
+            .allow_headers([
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                header::ACCEPT,
+                HeaderName::from_static("x-operator-id"),
+                HeaderName::from_static("x-platform-id"),
+                HeaderName::from_static("idempotency-key"),
+            ])
+            .max_age(Duration::from_secs(600)),
+    ))
+}
+
+pub fn router(state: AppState) -> Router {
+    let protected = Router::new()
+        .route("/v1/me", get(field::get_me))
+        .route("/field-api/*path", any(field::proxy_field_api))
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_bearer));
+
+    Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .route("/healthz", get(|| async { "ok" }))
+        .merge(protected)
+        .with_state(state)
+}
+
+/// Rejects any request whose bearer the configured verifier does not accept.
+/// The same bearer is then forwarded to Field, which makes its own decision.
+async fn require_bearer(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response<Body> {
+    let Some(token) = caller_bearer(request.headers()).and_then(|value| value.strip_prefix("Bearer "))
+    else {
+        return json_error(StatusCode::UNAUTHORIZED, "Bearer authentication is required");
+    };
+    match state.verifier.verify(token.trim()) {
+        Ok(principal) => {
+            let mut request = request;
+            request.extensions_mut().insert(principal);
+            next.run(request).await
+        }
+        Err(error) => {
+            tracing::info!(reason = error.category(), "rejected bearer token");
+            json_error(StatusCode::UNAUTHORIZED, "Bearer token is invalid")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    fn state() -> AppState {
+        AppState {
+            http: reqwest::Client::new(),
+            // Port 9 (discard) refuses connections, so a forwarded call fails fast.
+            field_api_url: "http://127.0.0.1:9".to_string(),
+            platform_id: "tn_test".to_string(),
+            verifier: Arc::new(StaticBearerVerifier::new("good".to_string())),
+        }
+    }
+
+    async fn status(request: Request<Body>) -> StatusCode {
+        router(state()).oneshot(request).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn health_is_public() {
+        let request = Request::get("/health").body(Body::empty()).unwrap();
+        assert_eq!(status(request).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn protected_routes_need_a_valid_bearer() {
+        for path in ["/v1/me", "/field-api/v1/cancellation-fees"] {
+            let missing = Request::get(path).body(Body::empty()).unwrap();
+            assert_eq!(status(missing).await, StatusCode::UNAUTHORIZED, "{path}");
+
+            let wrong = Request::get(path)
+                .header("authorization", "Bearer bad")
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(status(wrong).await, StatusCode::UNAUTHORIZED, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn proxy_refuses_routes_outside_the_fee_api() {
+        let request = Request::get("/field-api/v1/invoices")
+            .header("authorization", "Bearer good")
+            .header("x-operator-id", "tn_a")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(status(request).await, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn proxy_needs_a_tenant() {
+        let request = Request::get("/field-api/v1/cancellation-fees")
+            .header("authorization", "Bearer good")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(status(request).await, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn accepted_request_reaches_field() {
+        let request = Request::get("/field-api/v1/cancellation-fees")
+            .header("authorization", "Bearer good")
+            .header("x-operator-id", "tn_a")
+            .body(Body::empty())
+            .unwrap();
+        // Field is unreachable in the test, so getting past auth means 502.
+        assert_eq!(status(request).await, StatusCode::BAD_GATEWAY);
+    }
+}
