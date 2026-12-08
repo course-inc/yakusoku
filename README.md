@@ -4,12 +4,23 @@ TACHYON Field のキャンセル料徴収を、TACHYON のアカウントで使�
 [courseboard](https://github.com/quantum-box/courseboard) のキャンセル料機能と認証を、
 ゴルフ固有の部分を外して切り出しました。
 
+- 画面: https://yakusoku.txcloud.app
+- API: https://yakusoku-api.txcloud.app
+
+データと業務処理（請求・支払いリンク・SMS/メール・入金反映）はすべて TACHYON Field が持ち、
+yakusoku は DB を持ちません。配信は Tachyon Cloud Apps です。
+
 ## 構成
 
 | 場所 | 内容 |
 | --- | --- |
 | `src/` | Rust + axum の API。認証、`/v1/me`、Field キャンセル料 API への中継 |
+| `bin/lambda.rs` | API を Lambda で動かす入口 |
 | `ui/` | React + Vite の画面。ログイン、テナント選択、キャンセル料の一覧・作成・詳細 |
+| `tachyon.yaml` | Tachyon Cloud Apps の manifest（画面と API の 2 アプリ） |
+| `AGENTS.md`, `.claude/skills/` | コーディングエージェント向けのルールと skill |
+
+画面のパス: 一覧 `/`、新規作成 `/new`、詳細 `/fees/{id}`。
 
 ### 認証
 
@@ -51,22 +62,22 @@ API の `/field-api/*` はこれらのパスだけを中継し、それ以外（
    cp ui/.env.example ui/.env.local
    ```
 
-2. `.env` の `EXPECTED_AUDIENCE` と `ui/.env.local` の `VITE_COGNITO_CLIENT_ID` に、
-   同じ Cognito public client id を入れる（courseboard の browser client を使い回せます）
+   例ファイルには本番と同じ Cognito user pool と public client id（courseboard と共用）が
+   入っているので、そのままでログインできます。
 
-3. API を起動する（:8080）
+2. API を起動する（:8080）
 
    ```bash
    cargo run
    ```
 
-4. 画面を起動する（:5173、`/v1` と `/field-api` は :8080 に転送されます）
+3. 画面を起動する（:5173、`/v1` と `/field-api` は :8080 に転送されます）
 
    ```bash
    npm --prefix ui install && npm --prefix ui run dev
    ```
 
-5. http://localhost:5173 を開き、TACHYON のアカウントでログインする
+4. http://localhost:5173 を開き、TACHYON のアカウントでログインする
 
 ### 本番相当の配信
 
@@ -84,16 +95,40 @@ npm --prefix ui test
 
 ## デプロイ（Tachyon Cloud Apps）
 
-`tachyon.yaml` で course 社テナント（`tn_01m71hyn06c1mpz8y22ywn8qq3`）に 2 つのアプリを置いています。
-main に push すると、変更があった方のアプリだけが再ビルドされます。
+`tachyon.yaml` で course 社テナント（`tn_01m71hyn06c1mpz8y22ywn8qq3`）の sandbox 環境に
+2 つのアプリを置いています。
 
-| アプリ | 種類 | URL |
-| --- | --- | --- |
-| `yakusoku` | Cloudflare Worker（画面） | https://yakusoku.txcloud.app |
-| `yakusoku-api` | Lambda（API） | https://yakusoku-api.txcloud.app |
+| アプリ | 種類 | App ID | URL |
+| --- | --- | --- | --- |
+| `yakusoku` | Cloudflare Worker（画面） | `app_01m9amkhx1v8ec6p975bdrgaq8` | https://yakusoku.txcloud.app |
+| `yakusoku-api` | Lambda（API） | `app_01m9amkqm0qemqttzk28q51epd` | https://yakusoku-api.txcloud.app |
 
-manifest を変えたときの反映方法:
+- **コードの反映:** main に push すると、変更があった方のアプリだけが自動で再ビルドされます。
+- **設定（env var・アプリ構成）の反映:** `tachyon.yaml` を直してから、plan で差分を見て apply します。
 
-```bash
-tachyon manifest apply -f tachyon.yaml --profile admin --tenant-id tn_01m71hyn06c1mpz8y22ywn8qq3
-```
+  ```bash
+  tachyon manifest plan -f tachyon.yaml --profile admin --tenant-id tn_01m71hyn06c1mpz8y22ywn8qq3
+  ```
+
+  ```bash
+  tachyon manifest apply -f tachyon.yaml --profile admin --tenant-id tn_01m71hyn06c1mpz8y22ywn8qq3
+  ```
+
+- **ビルドの確認:**
+
+  ```bash
+  tachyon compute builds list yakusoku-api --profile admin --tenant-id tn_01m71hyn06c1mpz8y22ywn8qq3
+  ```
+
+- **デプロイ後の確認:** `https://yakusoku-api.txcloud.app/healthz` が `ok`、token なしの `/v1/me` が 401、
+  画面にログイン画面が出ること。
+
+画面や API の URL を変えるときは、`tachyon.yaml` の `VITE_API_BASE_URL` と
+`YAKUSOKU_ALLOWED_ORIGINS`（CORS）を両方直してください。
+
+## コーディングエージェント向け
+
+`CLAUDE.md` / `AGENTS.md` が作業前に次の skill を読むよう指示しています。
+
+- `.claude/skills/yakusoku-field` — Field API を使う前提、探し方、認証、デプロイ先と確認手順
+- `.claude/skills/tachyon-cloud` — Tachyon 公式の Cloud Apps / `tachyon` CLI の skill（`tachyon skills install` で更新）
