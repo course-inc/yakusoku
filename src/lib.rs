@@ -77,7 +77,14 @@ fn cors_layer(origins: &[String]) -> anyhow::Result<Option<CorsLayer>> {
     Ok(Some(
         CorsLayer::new()
             .allow_origin(AllowOrigin::list(origins))
-            .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::OPTIONS])
+            // PUT saves the logo (storefront profile) and the weekly email settings.
+            .allow_methods([
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::PATCH,
+                Method::OPTIONS,
+            ])
             .allow_headers([
                 header::AUTHORIZATION,
                 header::CONTENT_TYPE,
@@ -184,6 +191,29 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         assert_eq!(status(request).await, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn browser_may_send_every_method_the_proxy_forwards() {
+        let origin = "https://yakusoku.example";
+        let cors = cors_layer(&[origin.to_string()]).unwrap().unwrap();
+        for method in ["GET", "POST", "PUT", "PATCH"] {
+            let preflight = Request::builder()
+                .method(Method::OPTIONS)
+                .uri("/field-api/v1/cancellation-fees/digest-settings")
+                .header(header::ORIGIN, origin)
+                .header(header::ACCESS_CONTROL_REQUEST_METHOD, method)
+                .body(Body::empty())
+                .unwrap();
+            let response = router(state()).layer(cors.clone()).oneshot(preflight).await.unwrap();
+            let allowed = response
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_METHODS)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_string();
+            assert!(allowed.split(',').any(|item| item.trim() == method), "{method}: {allowed}");
+        }
     }
 
     #[tokio::test]

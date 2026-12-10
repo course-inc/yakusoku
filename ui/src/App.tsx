@@ -12,6 +12,7 @@ import {
 } from './auth/session'
 import { LogoPage } from './fees/LogoPage'
 import { FeeDetailPage, FeeListPage, NewFeePage } from './fees/pages'
+import { MonthlyResultsPage, WeeklyEmailPage } from './fees/ResultsPage'
 import { currentRoute, migrateHashRoute, navigate, onRouteChange } from './navigate'
 
 type AuthState =
@@ -125,6 +126,8 @@ export function App() {
       <main className="content" key={auth.tenant.id}>
         {route === 'new' ? <NewFeePage tenant={auth.tenant} />
           : route === 'payment-page' ? <LogoPage tenantName={auth.tenant.name} />
+          : route === 'results' ? <MonthlyResultsPage />
+          : route === 'weekly-email' ? <WeeklyEmailPage />
           : route.startsWith('fees/') ? <FeeDetailPage key={route} id={decodeURIComponent(route.slice('fees/'.length))} tenant={auth.tenant} />
           : <FeeListPage />}
       </main>

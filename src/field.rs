@@ -2,9 +2,10 @@
 //!
 //! - `GET /v1/me` turns Field's `/v1/erp/me` into the signed-in user and the
 //!   tenants they can pick.
-//! - `/field-api/*` forwards only the dedicated cancellation-fee API (and the
-//!   storefront profile, which holds the logo on the fee payment page, and a
-//!   read-only customer search for picking the fee's recipient). Field
+//! - `/field-api/*` forwards only the dedicated cancellation-fee API, its
+//!   monthly totals and weekly email settings included (and the storefront
+//!   profile, which holds the logo on the fee payment page, and a read-only
+//!   customer search for picking the fee's recipient). Field
 //!   authorizes every call against the caller's own bearer, so yakusoku never
 //!   holds a service token and cannot widen what an operator may do.
 
@@ -119,6 +120,15 @@ pub fn is_allowed_route(method: &Method, path: &str) -> bool {
     if path == "/v1/cancellation-fees/templates" {
         return method == Method::GET;
     }
+    // Monthly totals of the fees sent and collected. Read only.
+    if path == "/v1/cancellation-fees/summary" {
+        return method == Method::GET;
+    }
+    // Who gets Field's weekly email of unpaid and recently paid fees, and on
+    // which day. Field sends the email; yakusoku only reads and saves this.
+    if path == "/v1/cancellation-fees/digest-settings" {
+        return method == Method::GET || method == Method::PUT;
+    }
     // The fee payment page shows the facility logo Field keeps on the
     // storefront profile; the logo screen reads it and saves it back whole.
     if path == "/v1/field/storefront-profile" {
@@ -134,10 +144,16 @@ pub fn is_allowed_route(method: &Method, path: &str) -> bool {
     };
     let segments: Vec<&str> = rest.split('/').collect();
     match segments.as_slice() {
-        [id] if is_id(id) => method == Method::GET || method == Method::PATCH,
-        [id, "fulfill" | "send" | "void"] if is_id(id) => method == Method::POST,
+        [id] if is_fee_id(id) => method == Method::GET || method == Method::PATCH,
+        [id, "fulfill" | "send" | "void"] if is_fee_id(id) => method == Method::POST,
         _ => false,
     }
+}
+
+/// Field's own sub-paths of `/v1/cancellation-fees/` are not fee ids, so a
+/// method the routes above refuse cannot reach them through the id rule.
+fn is_fee_id(value: &str) -> bool {
+    !matches!(value, "templates" | "summary" | "digest-settings") && is_id(value)
 }
 
 fn is_id(value: &str) -> bool {
@@ -305,6 +321,15 @@ mod tests {
         assert!(!is_allowed_route(&Method::GET, "/v1/cancellation-fees/../invoices"));
         assert!(!is_allowed_route(&Method::POST, "/v1/cancellation-fees/inv_01/refund"));
         assert!(!is_allowed_route(&Method::POST, "/v1/cancellation-fees/a/send/x"));
+        assert!(is_allowed_route(&Method::GET, "/v1/cancellation-fees/summary"));
+        assert!(!is_allowed_route(&Method::PATCH, "/v1/cancellation-fees/summary"));
+        assert!(!is_allowed_route(&Method::POST, "/v1/cancellation-fees/summary"));
+        assert!(is_allowed_route(&Method::GET, "/v1/cancellation-fees/digest-settings"));
+        assert!(is_allowed_route(&Method::PUT, "/v1/cancellation-fees/digest-settings"));
+        assert!(!is_allowed_route(&Method::PATCH, "/v1/cancellation-fees/digest-settings"));
+        assert!(!is_allowed_route(&Method::DELETE, "/v1/cancellation-fees/digest-settings"));
+        assert!(!is_allowed_route(&Method::PATCH, "/v1/cancellation-fees/templates"));
+        assert!(!is_allowed_route(&Method::POST, "/v1/cancellation-fees/summary/send"));
         assert!(is_allowed_route(&Method::GET, "/v1/field/storefront-profile"));
         assert!(is_allowed_route(&Method::PUT, "/v1/field/storefront-profile"));
         assert!(!is_allowed_route(&Method::DELETE, "/v1/field/storefront-profile"));
