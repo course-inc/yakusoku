@@ -1,5 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AuthTenant } from '../auth/session'
+import { CustomerPicker } from './CustomerPicker'
+import type { Customer } from './customers'
 import { navigate } from '../navigate'
 import { createFee, fulfillFee, getFee, listAllFees, sendFee, updateFee, voidFee } from './api'
 import {
@@ -230,6 +232,7 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
     smsConsent: false,
   }))
   const templates = useTemplates()
+  const [customer, setCustomer] = useState<Customer | null>(null)
   const [smsTemplateId, setSmsTemplateId] = useState<string | null>(null)
   // Email starts on Field's standard wording unless the facility saved a default.
   const [emailTemplateId, setEmailTemplateId] = useState<string | null>(null)
@@ -490,7 +493,21 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
           <div className="panel form">
             <h2>請求先</h2>
             <div className="grid">
-              <label>請求先の名前<input required value={input.name} onChange={e => update('name', e.target.value)} /></label>
+              <label>請求先の名前
+                <CustomerPicker
+                  name={input.name}
+                  customer={customer}
+                  disabled={locked}
+                  onNameChange={name => update('name', name)}
+                  onSelect={picked => {
+                    setCustomer(picked)
+                    if (picked) {
+                      setInput(current => ({ ...current, name: picked.name, email: picked.email ?? '', phone: picked.phone ?? '' }))
+                    }
+                  }}
+                />
+                <small className="hint">候補を選ぶと、名前と連絡先が入ります。請求書には表示された名前と連絡先だけが残り、顧客台帳は変わりません。</small>
+              </label>
               <label>支払い期限<input type="date" required value={input.dueDate} onChange={e => update('dueDate', e.target.value)} /></label>
             </div>
           </div>

@@ -3,7 +3,8 @@
 //! - `GET /v1/me` turns Field's `/v1/erp/me` into the signed-in user and the
 //!   tenants they can pick.
 //! - `/field-api/*` forwards only the dedicated cancellation-fee API (and the
-//!   storefront profile, which holds the logo on the fee payment page). Field
+//!   storefront profile, which holds the logo on the fee payment page, and a
+//!   read-only customer search for picking the fee's recipient). Field
 //!   authorizes every call against the caller's own bearer, so yakusoku never
 //!   holds a service token and cannot widen what an operator may do.
 
@@ -122,6 +123,11 @@ pub fn is_allowed_route(method: &Method, path: &str) -> bool {
     // storefront profile; the logo screen reads it and saves it back whole.
     if path == "/v1/field/storefront-profile" {
         return method == Method::GET || method == Method::PUT;
+    }
+    // Candidates for the fee's recipient. Read only: a fee bills a snapshot
+    // of the name and contact, and never writes to the customer ledger.
+    if path == "/v1/storekit/customers" {
+        return method == Method::GET;
     }
     let Some(rest) = path.strip_prefix("/v1/cancellation-fees/") else {
         return false;
@@ -303,6 +309,10 @@ mod tests {
         assert!(is_allowed_route(&Method::PUT, "/v1/field/storefront-profile"));
         assert!(!is_allowed_route(&Method::DELETE, "/v1/field/storefront-profile"));
         assert!(!is_allowed_route(&Method::PUT, "/v1/field/storefront-profile/logo"));
+        assert!(is_allowed_route(&Method::GET, "/v1/storekit/customers"));
+        assert!(!is_allowed_route(&Method::POST, "/v1/storekit/customers"));
+        assert!(!is_allowed_route(&Method::GET, "/v1/storekit/customers/cus_01"));
+        assert!(!is_allowed_route(&Method::DELETE, "/v1/storekit/customers/cus_01"));
     }
 
     #[test]

@@ -178,3 +178,10 @@ ul.alert { padding-left: 32px; }
   .invoice-sums dd { margin: 0; text-align: right; }
   .invoice-sheet .notes { background: none; border: 1px solid #999; }
 }
+.customer-picker { position: relative; display: grid; gap: 6px; }
+.customer-picker-linked { margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.85rem; color: var(--primary); }
+.customer-picker-candidates { position: absolute; top: 100%; left: 0; right: 0; z-index: 5; margin-top: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.12); padding: 6px; display: grid; gap: 2px; max-height: 280px; overflow: auto; }
+.customer-picker-candidates .hint { margin: 6px 8px; }
+.customer-picker-candidate { display: grid; gap: 2px; text-align: left; background: none; border: none; color: var(--text); padding: 8px 10px; border-radius: 6px; }
+.customer-picker-candidate:hover, .customer-picker-candidate:focus-visible { background: var(--notice); }
+.customer-picker-candidate small { color: var(--muted); }
