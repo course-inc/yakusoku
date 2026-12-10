@@ -1,4 +1,6 @@
 import { apiBaseUrl, session, UnauthorizedError, type AuthTenant } from './auth/session'
+import { DemoApiError } from './demo/field'
+import { demoRequest, isDemo } from './demo/mode'
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -28,6 +30,7 @@ async function send(path: string, init: RequestInit, token: string) {
 
 /** Calls Field's cancellation-fee API through the yakusoku API, refreshing the login once on 401. */
 export async function fieldApiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (isDemo()) return demoApiJson<T>(path, init)
   const token = await session.getAccessToken()
   if (!token) {
     onUnauthorized()
@@ -55,5 +58,17 @@ export function errorMessage(raw: string, status: number) {
     return body.message ?? nested ?? `エラーが発生しました (${status})`
   } catch {
     return raw || `エラーが発生しました (${status})`
+  }
+}
+
+/** The demo answers in the browser: nothing reaches Field, no SMS or email goes out. */
+async function demoApiJson<T>(path: string, init: RequestInit): Promise<T> {
+  // A short pause so the screens show their loading states as they would against Field.
+  await new Promise(resolve => setTimeout(resolve, 150))
+  try {
+    return demoRequest(path, init) as T
+  } catch (error) {
+    if (error instanceof DemoApiError) throw new ApiError(error.message, error.status)
+    throw error
   }
 }

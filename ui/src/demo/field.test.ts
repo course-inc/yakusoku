@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest'
+import { createFeeRequestBody, displayStatus, fulfillmentIssue, needsInitialFulfillment, type FeeInvoice } from '../fees/models'
+import { handleDemoRequest, memoryStore, payDemoFee, seedState, summarizeDemo, weeklyDigestPreview, type DemoState } from './field'
+
+const NOW = new Date('2026-12-10T05:00:00Z')
+const ORIGIN = 'https://yakusoku.txcloud.app'
+
+function setup() {
+  const store = memoryStore(seedState(NOW, ORIGIN))
+  const call = <T>(path: string, init: RequestInit = {}) => handleDemoRequest(store, path, init, NOW, ORIGIN) as T
+  const state = () => store.load() as DemoState
+  return { store, call, state }
+}
+
+const submission = {
+  billTo: { name: '見本 花子', phone: '+819000000199', email: 'mihon@example.com' },
+  recipientName: '見本 花子',
+  clientEmail: 'mihon@example.com',
+  clientPhone: '+819000000199',
+  dueDate: '2026-12-24',
+  taxAmount: 0,
+  notes: 'キャンセル料のご請求です。',
+  description: 'キャンセル料 (1組4名)',
+  amount: 12000,
+  sendEmail: true,
+  sendSms: true,
+  reservation: '1組4名',
+  smsMessage: '{company}\nキャンセル料 {amount}円\n{url}',
+  emailTemplate: { subject: '【{company}】キャンセル料', body: '{customerName} 様\n{reservation}\n{url}' },
+}
+
+describe('demo sample data', () => {
+  it('has fees in every state the screens show', () => {
+    const { fees } = seedState(NOW, ORIGIN)
+    const shown = new Set(fees.map(fee => displayStatus(fee, '2026-12-10')))
+    expect(shown).toEqual(new Set(['Paid', 'Sent', 'Overdue', 'Void', 'SendFailed']))
+  })
+
+  it('links every sent fee to the demo payment page, never to Stripe', () => {
+    for (const fee of seedState(NOW, ORIGIN).fees) {
+      expect(fee.paymentLinkUrl).toBe(`${ORIGIN}/demo/pay/${fee.id}`)
+    }
+  })
+
+  it('only uses example addresses', () => {
+    const state = seedState(NOW, ORIGIN)
+    for (const message of state.outbox.filter(item => item.channel === 'email')) {
+      expect(message.to.endsWith('@example.com')).toBe(true)
+    }
+    expect(state.digest.recipients.every(address => address.endsWith('@example.com'))).toBe(true)
+  })
+})
+
+describe('the demo Field API', () => {
+  it('creates, sends to the outbox, and replays the same key', () => {
+    const { call, state } = setup()
+    const body = JSON.stringify(createFeeRequestBody(submission, '0b6f5d1e-3c2a-4b1d-9e8f-123456789abc'))
+    const created = call<FeeInvoice>('/v1/cancellation-fees', { method: 'POST', body })
+    expect(created.status).toBe('Sent')
+    expect(needsInitialFulfillment(created, { sendEmail: true, sendSms: true })).toBe(false)
+    expect(fulfillmentIssue(created, { sendEmail: true, sendSms: true })).toBeUndefined()
+    const sent = state().outbox.filter(message => message.feeId === created.id)
+    expect(sent.map(message => message.channel).sort()).toEqual(['email', 'sms'])
+    expect(sent.find(message => message.channel === 'sms')!.body).toContain(created.paymentLinkUrl!)
+    expect(sent.find(message => message.channel === 'email')!.body).toContain('1組4名')
+
+    const again = call<FeeInvoice>('/v1/cancellation-fees', { method: 'POST', body })
+    expect(again.id).toBe(created.id)
+    expect(state().outbox.filter(message => message.feeId === created.id)).toHaveLength(2)
+  })
+
+  it('resends a failed SMS and sends once per key', () => {
+    const { call, state } = setup()
+    const failed = state().fees.find(fee => fee.status === 'SendFailed')!
+    const init = { method: 'POST', body: JSON.stringify({ idempotencyKey: 'k1', sendEmail: false, sendSms: true }) }
+    const resent = call<FeeInvoice>(`/v1/cancellation-fees/${failed.id}/send`, init)
+    call(`/v1/cancellation-fees/${failed.id}/send`, init)
+    expect(resent.status).toBe('Sent')
+    expect(resent.smsDeliveryStatus).toBe('Sent')
+    expect(state().outbox.filter(message => message.feeId === failed.id)).toHaveLength(2)
+  })
+
+  it('marks paid from the payment page and refuses to void a paid fee', () => {
+    const { call, store, state } = setup()
+    const open = state().fees.find(fee => fee.status === 'Sent')!
+    const current = state()
+    payDemoFee(current, open.id, NOW)
+    store.save(current)
+    expect(call<FeeInvoice>(`/v1/cancellation-fees/${open.id}`).status).toBe('Paid')
+    expect(() => call(`/v1/cancellation-fees/${open.id}/void`, { method: 'POST', body: '{"reason":"x"}' })).toThrow(/取り消せません/)
+  })
+
+  it('pages the list and answers 404 for what Field would not relay', () => {
+    const { call } = setup()
+    const first = call<{ items: FeeInvoice[] }>('/v1/cancellation-fees?limit=5&offset=0')
+    const rest = call<{ items: FeeInvoice[] }>('/v1/cancellation-fees?limit=5&offset=5')
+    expect(first.items).toHaveLength(5)
+    expect(rest.items.length).toBeGreaterThan(0)
+    expect(() => call('/v1/invoices')).toThrow()
+  })
+
+  it('finds customers by name, kana and phone', () => {
+    const { call } = setup()
+    const byName = call<{ items: { name: string }[] }>('/v1/storekit/customers?name=山田&limit=10')
+    const byKana = call<{ items: { name: string }[] }>('/v1/storekit/customers?name=スズキ&limit=10')
+    const byPhone = call<{ items: { name: string }[] }>('/v1/storekit/customers?phone=090-0000-0103&limit=10')
+    expect(byName.items.map(item => item.name)).toEqual(['山田 太郎'])
+    expect(byKana.items.map(item => item.name)).toEqual(['鈴木 一郎'])
+    expect(byPhone.items.map(item => item.name)).toEqual(['高橋 花子'])
+  })
+
+  it('saves the weekly email settings and the logo', () => {
+    const { call } = setup()
+    const saved = call<{ recipients: string[] }>('/v1/cancellation-fees/digest-settings', {
+      method: 'PUT', body: JSON.stringify({ enabled: true, recipients: ['a@example.com'], weekday: 3 }),
+    })
+    expect(saved.recipients).toEqual(['a@example.com'])
+    const logo = { filename: 'l.png', contentType: 'image/png', dataBase64: 'AA==', updatedAt: NOW.toISOString() }
+    call('/v1/field/storefront-profile', { method: 'PUT', body: JSON.stringify({ displayName: 'デモ ゴルフ倶楽部', logo }) })
+    expect(call<{ logo: unknown }>('/v1/field/storefront-profile').logo).toEqual(logo)
+  })
+})
+
+describe('demo monthly results and weekly email', () => {
+  it('counts each fee in the month it was sent and leaves voided fees out', () => {
+    const state = seedState(NOW, ORIGIN)
+    const summary = summarizeDemo(state, 12, NOW)
+    expect(summary.months).toHaveLength(12)
+    expect(summary.months[0]!.month).toBe('2026-12')
+    const total = summary.months.reduce((sum, month) => sum + month.billedAmount, 0)
+    const expected = state.fees.filter(fee => fee.sentAt && fee.status !== 'Void').reduce((sum, fee) => sum + fee.totalAmount, 0)
+    expect(total).toBe(expected)
+    for (const month of summary.months) {
+      expect(month.collectedAmount + month.unpaidAmount).toBe(month.billedAmount)
+    }
+  })
+
+  it('lists unpaid fees in the weekly email', () => {
+    const state = seedState(NOW, ORIGIN)
+    const preview = weeklyDigestPreview(state, NOW)
+    expect(preview.subject).toContain('デモ ゴルフ倶楽部')
+    expect(preview.body).toContain('山本 さくら様')
+    expect(preview.body).toContain('（期限すぎ）')
+  })
+})

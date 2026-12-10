@@ -10,6 +10,9 @@ import {
   type AuthTenant,
   type Profile,
 } from './auth/session'
+import { DemoBanner, DemoOutboxPage, DemoPaymentPage } from './demo/DemoPages'
+import { DEMO_STATE_KEY } from './demo/field'
+import { demoProfile, enterDemo, exitDemo, isDemo, resetDemo } from './demo/mode'
 import { LogoPage } from './fees/LogoPage'
 import { FeeDetailPage, FeeListPage, NewFeePage } from './fees/pages'
 import { MonthlyResultsPage, WeeklyEmailPage } from './fees/ResultsPage'
@@ -25,6 +28,11 @@ type AuthState =
 function useRoute() {
   const [route, setRoute] = useState(() => {
     migrateHashRoute()
+    // `/demo` is the link to hand out: it opens the demo without a login.
+    if (currentRoute() === 'demo') {
+      enterDemo()
+      window.history.replaceState(null, '', '/')
+    }
     return currentRoute()
   })
   useEffect(() => onRouteChange(() => setRoute(currentRoute())), [])
@@ -42,6 +50,11 @@ export function App() {
   }, [])
 
   const enter = useCallback(async () => {
+    if (isDemo()) {
+      const profile = demoProfile()
+      setAuth({ status: 'ready', profile, tenant: profile.tenants[0]! })
+      return
+    }
     if (!session.hasSession()) {
       setAuth({ status: 'anonymous' })
       return
@@ -67,14 +80,44 @@ export function App() {
   // Configure before children render so their first request carries the tenant.
   configureApi(tenant, expire)
 
+  // The demo's data changes in another tab when its payment page is paid:
+  // show the new state on the screens that only read.
+  const [demoEpoch, setDemoEpoch] = useState(0)
+  useEffect(() => {
+    if (auth.status !== 'ready' || !isDemo()) return
+    const readOnly = route === '' || route.startsWith('fees/') || route === 'results' || route === 'demo/outbox'
+    if (!readOnly) return
+    const listener = (event: StorageEvent) => {
+      if (event.key === DEMO_STATE_KEY) setDemoEpoch(epoch => epoch + 1)
+    }
+    window.addEventListener('storage', listener)
+    return () => window.removeEventListener('storage', listener)
+  }, [auth.status, route])
+
+  function startDemo() {
+    enterDemo()
+    void enter()
+  }
+
   function signOut() {
+    if (isDemo()) {
+      // Leaving the demo goes back to the real login, if this browser has one.
+      exitDemo()
+      navigate('')
+      void enter()
+      return
+    }
     session.signOut()
     rememberTenantId(undefined)
     setAuth({ status: 'anonymous' })
   }
 
+  // The payer's page: no header, no login, whatever the state of this browser.
+  if (route.startsWith('demo/pay/')) {
+    return <DemoPaymentPage id={decodeURIComponent(route.slice('demo/pay/'.length))} />
+  }
   if (auth.status === 'booting') return <Centered><p>読み込み中…</p></Centered>
-  if (auth.status === 'anonymous') return <LoginScreen message={auth.message} onSignedIn={enter} />
+  if (auth.status === 'anonymous') return <LoginScreen message={auth.message} onSignedIn={enter} onDemo={startDemo} />
   if (auth.status === 'error') {
     return (
       <Centered>
@@ -114,6 +157,7 @@ export function App() {
           キャンセル料
         </a>
         <span className="tenant">{auth.tenant.name}</span>
+        {isDemo() ? <span className="status">デモ</span> : null}
         <span className="spacer" />
         {auth.profile.tenants.length > 1 ? (
           <button className="link" onClick={() => setAuth({ status: 'selecting', profile: auth.profile })}>
@@ -121,13 +165,24 @@ export function App() {
           </button>
         ) : null}
         <span className="user">{auth.profile.user.name}</span>
-        <button className="link" onClick={signOut}>ログアウト</button>
+        <button className="link" onClick={signOut}>{isDemo() ? 'デモを終わる' : 'ログアウト'}</button>
       </header>
-      <main className="content" key={auth.tenant.id}>
+      {isDemo() ? (
+        <DemoBanner
+          onReset={() => {
+            resetDemo()
+            navigate('')
+            setDemoEpoch(epoch => epoch + 1)
+          }}
+          onExit={signOut}
+        />
+      ) : null}
+      <main className="content" key={`${auth.tenant.id}:${demoEpoch}`}>
         {route === 'new' ? <NewFeePage tenant={auth.tenant} />
           : route === 'payment-page' ? <LogoPage tenantName={auth.tenant.name} />
           : route === 'results' ? <MonthlyResultsPage />
           : route === 'weekly-email' ? <WeeklyEmailPage />
+          : route === 'demo/outbox' && isDemo() ? <DemoOutboxPage />
           : route.startsWith('fees/') ? <FeeDetailPage key={route} id={decodeURIComponent(route.slice('fees/'.length))} tenant={auth.tenant} />
           : <FeeListPage />}
       </main>
@@ -139,7 +194,11 @@ function Centered({ children }: { children: React.ReactNode }) {
   return <main className="centered"><section className="card">{children}</section></main>
 }
 
-function LoginScreen({ message, onSignedIn }: { message?: string; onSignedIn: () => Promise<void> }) {
+function LoginScreen({ message, onSignedIn, onDemo }: {
+  message?: string
+  onSignedIn: () => Promise<void>
+  onDemo: () => void
+}) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -185,6 +244,10 @@ function LoginScreen({ message, onSignedIn }: { message?: string; onSignedIn: ()
         {error ? <p className="error">{error}</p> : null}
         <button type="submit" disabled={busy}>{busy ? 'ログイン中…' : 'ログイン'}</button>
       </form>
+      <div className="demo-entry">
+        <p className="muted">アカウントがなくても、見本のゴルフ場で一連の流れを試せます。SMS・メールは送られず、お金も動きません。</p>
+        <button className="secondary wide" onClick={onDemo}>ログインせずにデモを見る</button>
+      </div>
     </Centered>
   )
 }

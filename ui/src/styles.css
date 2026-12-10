@@ -185,3 +185,15 @@ ul.alert { padding-left: 32px; }
 .customer-picker-candidate { display: grid; gap: 2px; text-align: left; background: none; border: none; color: var(--text); padding: 8px 10px; border-radius: 6px; }
 .customer-picker-candidate:hover, .customer-picker-candidate:focus-visible { background: var(--notice); }
 .customer-picker-candidate small { color: var(--muted); }
+
+/* --- demo ------------------------------------------------------------------- */
+.demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; padding: 8px 16px; background: var(--warning-bg); border-bottom: 1px solid var(--warning); font-size: 0.9rem; }
+.demo-banner-actions { display: inline-flex; gap: 12px; flex-wrap: wrap; }
+.demo-entry { display: grid; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.demo-entry p { margin: 0; font-size: 0.85rem; }
+.demo-note { background: var(--warning-bg); border: 1px solid var(--warning); border-radius: 6px; padding: 8px 12px; margin: 0; font-size: 0.85rem; }
+.pay-page .card { width: min(480px, 100%); }
+.pay-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.pay-head h1 { margin: 0; }
+.pay-logo { max-height: 56px; max-width: 160px; object-fit: contain; }
+.demo-entry button.wide, button.pay-button { justify-content: center; text-align: center; }
