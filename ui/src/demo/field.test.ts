@@ -63,10 +63,25 @@ describe('the demo Field API', () => {
     expect(sent.map(message => message.channel).sort()).toEqual(['email', 'sms'])
     expect(sent.find(message => message.channel === 'sms')!.body).toContain(created.paymentLinkUrl!)
     expect(sent.find(message => message.channel === 'email')!.body).toContain('1組4名')
+    // The same words the create form previewed before sending.
+    expect(sent.find(message => message.channel === 'sms')!.body)
+      .toBe(`デモ ゴルフ倶楽部\nキャンセル料 12000円\n${created.paymentLinkUrl}`)
+    expect(sent.find(message => message.channel === 'email')!.subject).toBe('【デモ ゴルフ倶楽部】キャンセル料')
 
     const again = call<FeeInvoice>('/v1/cancellation-fees', { method: 'POST', body })
     expect(again.id).toBe(created.id)
     expect(state().outbox.filter(message => message.feeId === created.id)).toHaveLength(2)
+  })
+
+  it('numbers invoices one after another, apart from the messages', () => {
+    const { call, state } = setup()
+    const numbers = state().fees.map(fee => fee.invoiceNumber).sort()
+    expect(numbers).toEqual(numbers.map((_, index) => `CF-2026-${String(index + 1).padStart(4, '0')}`))
+    const body = JSON.stringify(createFeeRequestBody(submission, '0b6f5d1e-3c2a-4b1d-9e8f-000000000001'))
+    const created = call<FeeInvoice>('/v1/cancellation-fees', { method: 'POST', body })
+    expect(created.invoiceNumber).toBe(`CF-2026-${String(numbers.length + 1).padStart(4, '0')}`)
+    const ids = state().outbox.map(message => message.id)
+    expect(new Set(ids).size).toBe(ids.length)
   })
 
   it('resends a failed SMS and sends once per key', () => {
