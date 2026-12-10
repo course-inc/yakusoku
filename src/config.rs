@@ -3,6 +3,7 @@ use std::{collections::HashSet, net::SocketAddr, path::PathBuf};
 use clap::Parser;
 
 use crate::auth::{AuthConfig, AuthConfigError};
+use crate::demo::{cognito_endpoint, DemoLogin};
 
 pub const DEFAULT_FIELD_API_URL: &str = "https://tachyon-field-api.txcloud.app";
 /// Tachyon production platform. Tenants of the sandbox platform need
@@ -47,6 +48,19 @@ pub struct RuntimeConfig {
     #[arg(long, env = "YAKUSOKU_ALLOWED_ORIGINS")]
     pub allowed_origins: Option<String>,
 
+    /// The public demo's TACHYON account. Both come from secrets; with either
+    /// missing, `/v1/public/demo/login` answers 503 and the screen runs its
+    /// in-browser demo instead.
+    #[arg(long, env = "YAKUSOKU_DEMO_LOGIN_USERNAME", hide_env_values = true)]
+    pub demo_login_username: Option<String>,
+
+    #[arg(long, env = "YAKUSOKU_DEMO_LOGIN_PASSWORD", hide_env_values = true)]
+    pub demo_login_password: Option<String>,
+
+    /// The only tenant the demo account may belong to.
+    #[arg(long, env = "YAKUSOKU_DEMO_TENANT_ID")]
+    pub demo_tenant_id: Option<String>,
+
     /// Built UI to serve at `/`. Skipped when the directory does not exist.
     #[arg(long, env = "YAKUSOKU_UI_DIR", default_value = "ui/dist")]
     pub ui_dir: PathBuf,
@@ -70,6 +84,29 @@ impl RuntimeConfig {
             .filter(|origin| !origin.is_empty())
             .map(str::to_owned)
             .collect()
+    }
+
+    /// Signs in through the same Cognito pool and public client the screen
+    /// uses, so the demo session refreshes like any other login.
+    pub fn demo_login(&self) -> Option<DemoLogin> {
+        let username = non_empty(self.demo_login_username.as_deref())?;
+        let password = self
+            .demo_login_password
+            .as_deref()
+            .filter(|value| !value.is_empty())?;
+        let tenant_id = non_empty(self.demo_tenant_id.as_deref())?;
+        let auth = self.auth_config().ok()?;
+        let endpoint = cognito_endpoint(&auth.issuer_url)?;
+        let mut client_ids: Vec<&String> = auth.expected_client_ids.iter().collect();
+        client_ids.sort();
+        let client_id = client_ids.first().map(|id| id.to_string())?;
+        Some(DemoLogin::new(
+            endpoint,
+            client_id,
+            username.to_string(),
+            password.to_string(),
+            tenant_id.to_string(),
+        ))
     }
 
     pub fn auth_config(&self) -> Result<AuthConfig, AuthConfigError> {

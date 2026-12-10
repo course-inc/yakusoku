@@ -26,6 +26,21 @@ export function DemoBanner({ onReset, onExit }: { onReset: () => void; onExit: (
   )
 }
 
+/** The demo against the real demo tenant: what really goes out, and what does not. */
+export function LiveDemoBanner({ onExit }: { onExit: () => void }) {
+  return (
+    <div className="demo-banner">
+      <span>
+        <strong>デモ用のテナントです。</strong>
+        SMSは本当に届きます（1日20件まで、同じ番号へは1日1件まで）。メールは example.com 宛てだけ受け付け、実際には届きません。支払いは Stripe のテスト用カードで試せます。
+      </span>
+      <span className="demo-banner-actions">
+        <button className="link" onClick={onExit}>デモを終わる</button>
+      </span>
+    </div>
+  )
+}
+
 /** What would have gone out: every SMS and email, and this week's weekly email. */
 export function DemoOutboxPage() {
   const state = demoState()

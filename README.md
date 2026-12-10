@@ -54,8 +54,22 @@ API の `/field-api/*` はこれらのパスだけを中継し、それ以外（
 
 ## デモ（ログインなし）
 
-https://yakusoku.txcloud.app/demo を開くと、ログインせずに見本のゴルフ場（デモ ゴルフ倶楽部）で一連の流れを試せます。
+https://yakusoku.txcloud.app/demo を開くと、ログインせずにデモ用のゴルフ場で一連の流れを試せます。
 ログイン画面の「ログインせずにデモを見る」からも入れます。
+
+### デモ用テナントにつながるデモ
+
+Field の公開デモと同じしくみです。`POST /v1/public/demo/login` が、デモ用アカウントで Cognito にログインして session を画面に返します（パスワードは API だけが持ち、画面には出ません）。以降は普通のログインと同じで、Field が権限を判断します。
+
+- つながる先は Field の本番の「CourseBoard キャンセル料デモ」（`tn_01m65afarh1y4j44bz8vrp80hq`、`YAKUSOKU_DEMO_TENANT_ID`）だけです。デモ用アカウントがこのテナント以外にも入っていると、API はログインを断ります（503）。
+- アカウントは yakusoku-api の secret `YAKUSOKU_DEMO_LOGIN_USERNAME` / `YAKUSOKU_DEMO_LOGIN_PASSWORD` に入れます（`tachyon compute env set app_01m9amkqm0qemqttzk28q51epd KEY=... --target production --secret KEY`）。どちらかが無いあいだは、下のブラウザの中だけのデモになります。
+- 送り先は Field 側で絞っています（`FIELD_DEMO_TENANT_IDS`）。SMS は本当に届き、デモ用テナント全体で 1 日 20 件まで・同じ番号へは 1 日 1 件まで。メールは `example.com` などのテスト用アドレスだけ受け付け、実際には送りません。
+- 支払いは Stripe のテスト用カードで試せます。
+- ログインは API の 1 プロセスあたり 1 分 30 回まで。
+
+### ブラウザの中だけのデモ
+
+デモ用アカウントが用意されていないときはこちらになります。
 
 - 請求作成 → SMS/メールの案内 → 支払いページで支払う → 一覧・詳細が入金ずみになる → 月次実績・週次メール、まで同じ画面で動きます。
 - Field には一切つながりません。`ui/src/demo/field.ts` がブラウザの中で `/v1/cancellation-fees` などに Field と同じ形で答え、データはそのブラウザの localStorage にだけ残ります。

@@ -15,6 +15,10 @@ type StoredSession = {
   accessTokenExpiresAt: number
 }
 
+type DemoLoginResponse = {
+  AuthenticationResult?: { AccessToken?: string; RefreshToken?: string; ExpiresIn?: number }
+}
+
 const SESSION_KEY = 'yakusoku.auth.session'
 const TENANT_KEY = 'yakusoku.auth.tenant'
 /** Refresh a little before expiry so a request never leaves with a dying token. */
@@ -94,6 +98,29 @@ class Session {
       throw new Error('初回ログインのパスワード変更が必要です。TACHYON の画面で変更してから再度ログインしてください。')
     }
     this.accept(result.tokens.accessToken, result.tokens.expiresIn, result.tokens.refreshToken)
+  }
+
+  /**
+   * Signs in as the public demo account through the API, which holds its
+   * password. False when the API has no demo account set up or is busy.
+   */
+  async signInToDemo(): Promise<boolean> {
+    let response: Response
+    try {
+      response = await fetch(`${apiBaseUrl()}/v1/public/demo/login`, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      })
+    } catch {
+      return false
+    }
+    if (!response.ok) return false
+    const body = await response.json().catch(() => undefined) as DemoLoginResponse | undefined
+    const result = body?.AuthenticationResult
+    if (!result?.AccessToken || !result.RefreshToken || typeof result.ExpiresIn !== 'number') return false
+    this.accept(result.AccessToken, result.ExpiresIn, result.RefreshToken)
+    return true
   }
 
   signOut() {

@@ -74,3 +74,9 @@ spec:
           value: https://tachyon-field-api.txcloud.app
         - name: YAKUSOKU_ALLOWED_ORIGINS
           value: https://yakusoku.txcloud.app
+        # The public demo signs in to this tenant only ("CourseBoard キャンセル料デモ").
+        # Its account goes in two secrets set with `tachyon compute env set
+        # ... --secret`: YAKUSOKU_DEMO_LOGIN_USERNAME and YAKUSOKU_DEMO_LOGIN_PASSWORD.
+        # Until both exist, /demo runs the sample in the browser.
+        - name: YAKUSOKU_DEMO_TENANT_ID
+          value: tn_01m65afarh1y4j44bz8vrp80hq

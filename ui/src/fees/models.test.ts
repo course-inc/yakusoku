@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildSubmission,
+  isTestAddress,
   CANCELLATION_FEE_MARKER,
   createFeeRequestBody,
   deliveryFailures,
@@ -155,5 +156,17 @@ describe('misc', () => {
     expect(isOpen('Sent')).toBe(true)
     expect(isOpen('Paid')).toBe(false)
     expect(isOpen('Void')).toBe(false)
+  })
+})
+
+describe('isTestAddress', () => {
+  it('accepts only addresses that belong to no one', () => {
+    expect(isTestAddress('taro@example.com')).toBe(true)
+    expect(isTestAddress('Taro@Mail.Example.COM')).toBe(true)
+    expect(isTestAddress('a@shop.test')).toBe(true)
+    expect(isTestAddress('a@gmail.com')).toBe(false)
+    expect(isTestAddress('a@example.com.evil.jp')).toBe(false)
+    expect(isTestAddress('a@notexample.com')).toBe(false)
+    expect(isTestAddress('example.com')).toBe(false)
   })
 })

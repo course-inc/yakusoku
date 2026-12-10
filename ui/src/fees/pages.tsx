@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 're
 import type { AuthTenant } from '../auth/session'
 import { CustomerPicker } from './CustomerPicker'
 import type { Customer } from './customers'
+import { isLiveDemo } from '../demo/mode'
 import { navigate } from '../navigate'
 import { createFee, fulfillFee, getFee, listAllFees, sendFee, updateFee, voidFee } from './api'
 import {
@@ -15,6 +16,7 @@ import {
   fulfillmentIssue,
   isInvalidEmailDestinationFailure,
   isOpen,
+  isTestAddress,
   needsInitialFulfillment,
   newIdempotencyKey,
   recipientEmail,
@@ -244,7 +246,7 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
     : templates.email.find(item => item.id === emailTemplateId) ?? null
 
   const [touched, setTouched] = useState(false)
-  const problems = useMemo(() => validateNewFee(input), [input])
+  const problems = useMemo(() => [...validateNewFee(input), ...liveDemoProblems(input.email)], [input])
   const [recovery, setRecovery] = useState<CreateRecovery | null>(() => loadCreateRecovery(tenantId))
   const [pending, setPending] = useState<Submission | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -921,4 +923,10 @@ function PrintableInvoice({ fee, issuer }: { fee: FeeInvoice; issuer: string }) 
       <p className="muted">状態: {statusLabel(displayStatus(fee))}{fee.paidAt ? `（入金 ${fee.paidAt.slice(0, 10)}）` : ''}</p>
     </div>
   )
+}
+
+/** The demo tenant only takes test addresses, and drops them unsent. */
+function liveDemoProblems(email: string) {
+  if (!isLiveDemo() || !email.trim() || isTestAddress(email)) return []
+  return ['デモでは example.com のアドレスにしか送れません（実際には届きません）。']
 }

@@ -6,6 +6,26 @@ import { browserStore, DEMO_TENANT, DEMO_USER, handleDemoRequest, payDemoFee, se
  */
 const DEMO_MODE_KEY = 'yakusoku.demo.active'
 
+/** Signed in as the public demo account: real Field, the demo tenant only. */
+const LIVE_DEMO_KEY = 'yakusoku.demo.live'
+
+export function isLiveDemo() {
+  try {
+    return localStorage.getItem(LIVE_DEMO_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function setLiveDemo(live: boolean) {
+  try {
+    if (live) localStorage.setItem(LIVE_DEMO_KEY, '1')
+    else localStorage.removeItem(LIVE_DEMO_KEY)
+  } catch {
+    // Private mode: only the banner is lost.
+  }
+}
+
 export function isDemo() {
   try {
     return localStorage.getItem(DEMO_MODE_KEY) === '1'
