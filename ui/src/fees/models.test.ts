@@ -1,17 +1,51 @@
 import { describe, expect, it } from 'vitest'
-import { createFeeRequestBody, isOpen, newIdempotencyKey, normalizePhone, validateNewFee, type NewFeeInput } from './models'
+import {
+  buildSubmission,
+  CANCELLATION_FEE_MARKER,
+  createFeeRequestBody,
+  deliveryFailures,
+  displayStatus,
+  fulfillmentIssue,
+  isOpen,
+  needsInitialFulfillment,
+  newIdempotencyKey,
+  normalizePhone,
+  resendChannels,
+  summarize,
+  validateNewFee,
+  type FeeInvoice,
+  type NewFeeInput,
+} from './models'
 
 const base: NewFeeInput = {
   name: '山田 太郎',
   phone: '090-1234-5678',
   email: '',
+  reference: '',
+  reason: '',
   amount: 5000,
-  description: 'キャンセル料',
+  taxAmount: 0,
   dueDate: '2026-12-15',
   notes: '',
   sendSms: true,
   sendEmail: false,
+  smsConsent: true,
 }
+
+const fee = (overrides: Partial<FeeInvoice> = {}): FeeInvoice => ({
+  id: 'inv_1',
+  invoiceNumber: 'INV-1',
+  lineItems: [],
+  dueDate: '2026-12-15',
+  status: 'Sent',
+  currency: 'JPY',
+  totalAmount: 5000,
+  paymentLinkStatus: 'Ready',
+  paymentLinkUrl: 'https://pay.example/p/1',
+  smsDeliveryStatus: 'Sent',
+  emailDeliveryStatus: null,
+  ...overrides,
+})
 
 describe('normalizePhone', () => {
   it('turns Japanese domestic numbers into E.164', () => {
@@ -32,30 +66,83 @@ describe('validateNewFee', () => {
     expect(validateNewFee(base)).toEqual([])
   })
 
-  it('needs a phone for SMS and an email for email', () => {
-    expect(validateNewFee({ ...base, phone: '' })).toContain('SMSで送るには電話番号が必要です。')
-    expect(validateNewFee({ ...base, sendEmail: true })).toContain('メールで送るにはメールアドレスが必要です。')
+  it('refuses a total under the online payment minimum', () => {
+    expect(validateNewFee({ ...base, amount: 40, taxAmount: 9 })).toHaveLength(1)
+    expect(validateNewFee({ ...base, amount: 40, taxAmount: 10 })).toEqual([])
   })
 
-  it('needs at least one channel and a positive whole amount', () => {
-    expect(validateNewFee({ ...base, sendSms: false })).toContain('SMSかメールのどちらかを選んでください。')
-    expect(validateNewFee({ ...base, amount: 0 })).toContain('金額は1円以上の整数で入力してください。')
+  it('needs a phone and consent for SMS, an email for email', () => {
+    expect(validateNewFee({ ...base, phone: '' }).join()).toContain('SMS の送り先')
+    expect(validateNewFee({ ...base, smsConsent: false }).join()).toContain('同意')
+    expect(validateNewFee({ ...base, sendEmail: true }).join()).toContain('メール')
+  })
+
+  it('allows a link-only fee with no notice', () => {
+    expect(validateNewFee({ ...base, sendSms: false, phone: '' })).toEqual([])
   })
 })
 
 describe('createFeeRequestBody', () => {
-  it('builds the Field cancellation-fee body without empty fields', () => {
-    expect(createFeeRequestBody(base, 'key')).toEqual({
+  it('builds the dedicated API body with an out-of-scope line and the marker', () => {
+    const submission = buildSubmission({ ...base, reference: 'RSV-1', reason: '当日キャンセル' }, { smsMessage: '{company}\n{url}' })
+    expect(createFeeRequestBody(submission, 'key')).toEqual({
       idempotencyKey: 'key',
       billTo: { name: '山田 太郎', phone: '+819012345678' },
-      lineItems: [{ description: 'キャンセル料', quantity: 1, unitPrice: 5000 }],
+      lineItems: [{ description: 'キャンセル料 (RSV-1)', quantity: 1, unitPrice: 5000, taxCategory: 'out_of_scope' }],
       dueDate: '2026-12-15',
       currency: 'JPY',
+      taxCategory: 'out_of_scope',
+      taxAmount: 0,
+      notes: `${CANCELLATION_FEE_MARKER}\nキャンセル料のご請求です。\n対象: RSV-1\n理由: 当日キャンセル`,
       createPaymentLink: true,
       paymentLinkProvider: 'stripe',
       sendEmail: false,
       sendSms: true,
+      smsMessage: '{company}\n{url}',
+      notificationTemplate: { shortSmsLink: true },
     })
+  })
+
+  it('drops the SMS wording when SMS is not sent', () => {
+    const submission = buildSubmission({ ...base, sendSms: false }, { smsMessage: 'x' })
+    expect(createFeeRequestBody(submission, 'key')).not.toHaveProperty('smsMessage')
+  })
+})
+
+describe('display status and summary', () => {
+  it('shows an unpaid fee past its due date as overdue', () => {
+    expect(displayStatus(fee({ dueDate: '2026-12-01' }), '2026-12-09')).toBe('Overdue')
+    expect(displayStatus(fee({ dueDate: '2026-12-09' }), '2026-12-09')).toBe('Sent')
+    expect(displayStatus(fee({ status: 'Paid', dueDate: '2026-12-01' }), '2026-12-09')).toBe('Paid')
+  })
+
+  it('totals unpaid, overdue and paid, leaving void out', () => {
+    expect(summarize([
+      fee({ totalAmount: 1000, dueDate: '2026-12-01' }),
+      fee({ totalAmount: 2000, status: 'Paid' }),
+      fee({ totalAmount: 4000, status: 'Void' }),
+    ], '2026-12-09')).toEqual({ count: 3, unpaid: 1000, overdue: 1, paid: 2000 })
+  })
+})
+
+describe('delivery', () => {
+  it('names the failed channel and its fix', () => {
+    const failures = deliveryFailures(fee({ smsDeliveryStatus: 'Failed', smsDeliveryFailureCode: 'BillingNotReady' }))
+    expect(failures).toEqual([{ channel: 'sms', label: 'SMS', reason: expect.stringContaining('残高') }])
+  })
+
+  it('treats a sent fee as complete and a draft as needing fulfilment', () => {
+    const sms = { sendEmail: false, sendSms: true }
+    expect(fulfillmentIssue(fee(), sms)).toBeUndefined()
+    expect(needsInitialFulfillment(fee(), sms)).toBe(false)
+    expect(needsInitialFulfillment(fee({ status: 'Draft', smsDeliveryStatus: 'Pending', paymentLinkStatus: null, paymentLinkUrl: null }), sms)).toBe(true)
+    expect(needsInitialFulfillment(fee({ status: 'Paid' }), sms)).toBe(false)
+    expect(fulfillmentIssue(fee({ paymentLinkUrl: null }), sms)).toContain('支払いリンク')
+  })
+
+  it('resends by the channels used plus an email added later', () => {
+    expect(resendChannels(fee())).toEqual({ sendEmail: false, sendSms: true })
+    expect(resendChannels(fee({ clientEmail: 'a@example.com' }))).toEqual({ sendEmail: true, sendSms: true })
   })
 })
 
