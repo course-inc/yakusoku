@@ -386,3 +386,11 @@ export function destinationSummary(submission: Pick<Submission, 'clientEmail' | 
 export function yen(amount: number, currency = 'JPY') {
   return new Intl.NumberFormat('ja-JP', { style: 'currency', currency, maximumFractionDigits: currency === 'JPY' ? 0 : 2 }).format(amount)
 }
+
+/** Addresses that belong to no one (RFC 2606), the only ones the demo tenant emails. */
+export function isTestAddress(address: string) {
+  const domain = address.trim().split('@').pop()?.toLowerCase().replace(/\.$/, '') ?? ''
+  if (!address.includes('@') || !domain) return false
+  return ['example.com', 'example.net', 'example.org'].some(reserved => domain === reserved || domain.endsWith(`.${reserved}`))
+    || ['example', 'test', 'invalid', 'localhost'].some(name => domain === name || domain.endsWith(`.${name}`))
+}

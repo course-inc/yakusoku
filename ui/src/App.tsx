@@ -10,9 +10,9 @@ import {
   type AuthTenant,
   type Profile,
 } from './auth/session'
-import { DemoBanner, DemoOutboxPage, DemoPaymentPage } from './demo/DemoPages'
+import { DemoBanner, DemoOutboxPage, DemoPaymentPage, LiveDemoBanner } from './demo/DemoPages'
 import { DEMO_STATE_KEY } from './demo/field'
-import { demoProfile, enterDemo, exitDemo, isDemo, resetDemo } from './demo/mode'
+import { demoProfile, enterDemo, exitDemo, isDemo, isLiveDemo, resetDemo, setLiveDemo } from './demo/mode'
 import { LogoPage } from './fees/LogoPage'
 import { FeeDetailPage, FeeListPage, NewFeePage } from './fees/pages'
 import { MonthlyResultsPage, WeeklyEmailPage } from './fees/ResultsPage'
@@ -25,12 +25,15 @@ type AuthState =
   | { status: 'selecting'; profile: Profile }
   | { status: 'ready'; profile: Profile; tenant: AuthTenant }
 
+let demoRequested = false
+
 function useRoute() {
   const [route, setRoute] = useState(() => {
     migrateHashRoute()
     // `/demo` is the link to hand out: it opens the demo without a login.
+    // The App starts it once mounted, since it may sign in first.
     if (currentRoute() === 'demo') {
-      enterDemo()
+      demoRequested = true
       window.history.replaceState(null, '', '/')
     }
     return currentRoute()
@@ -72,9 +75,28 @@ export function App() {
     }
   }, [expire])
 
-  useEffect(() => {
-    void enter()
+  const startDemo = useCallback(async () => {
+    setAuth({ status: 'booting' })
+    // The demo tenant when the API has its account; otherwise the sample in this browser.
+    if (await session.signInToDemo()) {
+      exitDemo()
+      setLiveDemo(true)
+      rememberTenantId(undefined)
+    } else {
+      setLiveDemo(false)
+      enterDemo()
+    }
+    await enter()
   }, [enter])
+
+  useEffect(() => {
+    if (demoRequested) {
+      demoRequested = false
+      void startDemo()
+    } else {
+      void enter()
+    }
+  }, [enter, startDemo])
 
   const tenant = auth.status === 'ready' ? auth.tenant : null
   // Configure before children render so their first request carries the tenant.
@@ -94,11 +116,6 @@ export function App() {
     return () => window.removeEventListener('storage', listener)
   }, [auth.status, route])
 
-  function startDemo() {
-    enterDemo()
-    void enter()
-  }
-
   function signOut() {
     if (isDemo()) {
       // Leaving the demo goes back to the real login, if this browser has one.
@@ -108,6 +125,7 @@ export function App() {
       return
     }
     session.signOut()
+    setLiveDemo(false)
     rememberTenantId(undefined)
     setAuth({ status: 'anonymous' })
   }
@@ -117,7 +135,7 @@ export function App() {
     return <DemoPaymentPage id={decodeURIComponent(route.slice('demo/pay/'.length))} />
   }
   if (auth.status === 'booting') return <Centered><p>読み込み中…</p></Centered>
-  if (auth.status === 'anonymous') return <LoginScreen message={auth.message} onSignedIn={enter} onDemo={startDemo} />
+  if (auth.status === 'anonymous') return <LoginScreen message={auth.message} onSignedIn={enter} onDemo={() => void startDemo()} />
   if (auth.status === 'error') {
     return (
       <Centered>
@@ -157,7 +175,7 @@ export function App() {
           キャンセル料
         </a>
         <span className="tenant">{auth.tenant.name}</span>
-        {isDemo() ? <span className="status">デモ</span> : null}
+        {isDemo() || isLiveDemo() ? <span className="status">デモ</span> : null}
         <span className="spacer" />
         {auth.profile.tenants.length > 1 ? (
           <button className="link" onClick={() => setAuth({ status: 'selecting', profile: auth.profile })}>
@@ -165,7 +183,7 @@ export function App() {
           </button>
         ) : null}
         <span className="user">{auth.profile.user.name}</span>
-        <button className="link" onClick={signOut}>{isDemo() ? 'デモを終わる' : 'ログアウト'}</button>
+        <button className="link" onClick={signOut}>{isDemo() || isLiveDemo() ? 'デモを終わる' : 'ログアウト'}</button>
       </header>
       {isDemo() ? (
         <DemoBanner
@@ -176,6 +194,8 @@ export function App() {
           }}
           onExit={signOut}
         />
+      ) : isLiveDemo() ? (
+        <LiveDemoBanner onExit={signOut} />
       ) : null}
       <main className="content" key={`${auth.tenant.id}:${demoEpoch}`}>
         {route === 'new' ? <NewFeePage tenant={auth.tenant} />
@@ -245,7 +265,7 @@ function LoginScreen({ message, onSignedIn, onDemo }: {
         <button type="submit" disabled={busy}>{busy ? 'ログイン中…' : 'ログイン'}</button>
       </form>
       <div className="demo-entry">
-        <p className="muted">アカウントがなくても、見本のゴルフ場で一連の流れを試せます。SMS・メールは送られず、お金も動きません。</p>
+        <p className="muted">アカウントがなくても、デモ用のゴルフ場で一連の流れを試せます。お金は動きません。</p>
         <button className="secondary wide" onClick={onDemo}>ログインせずにデモを見る</button>
       </div>
     </Centered>

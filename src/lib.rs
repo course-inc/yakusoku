@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod config;
+pub mod demo;
 pub mod field;
 
 use std::{sync::Arc, time::Duration};
@@ -9,7 +10,7 @@ use axum::{
     extract::{Request, State},
     http::{header, HeaderName, HeaderValue, Method, Response, StatusCode},
     middleware::{self, Next},
-    routing::{any, get},
+    routing::{any, get, post},
     Router,
 };
 use tower_http::{
@@ -28,6 +29,8 @@ pub struct AppState {
     pub field_api_url: String,
     pub platform_id: String,
     pub verifier: Arc<dyn TokenVerifier>,
+    /// The public demo's sign-in, when its account is configured.
+    pub demo: Option<demo::DemoLogin>,
 }
 
 pub async fn build_app(config: RuntimeConfig) -> anyhow::Result<Router> {
@@ -46,7 +49,11 @@ pub async fn build_app(config: RuntimeConfig) -> anyhow::Result<Router> {
         field_api_url: config.field_api_url.trim_end_matches('/').to_string(),
         platform_id: config.platform_id.clone(),
         verifier,
+        demo: config.demo_login(),
     };
+    if state.demo.is_none() {
+        tracing::info!("demo login is not configured; the screen falls back to the in-browser demo");
+    }
 
     let mut app = router(state);
     if config.ui_dir.is_dir() {
@@ -106,6 +113,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/healthz", get(|| async { "ok" }))
+        .route(demo::PATH, post(demo::start_demo_login))
         .merge(protected)
         .with_state(state)
 }
@@ -137,7 +145,7 @@ async fn require_bearer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::Request;
+    use axum::{http::Request, response::IntoResponse};
     use tower::ServiceExt;
 
     fn state() -> AppState {
@@ -147,6 +155,7 @@ mod tests {
             field_api_url: "http://127.0.0.1:9".to_string(),
             platform_id: "tn_test".to_string(),
             verifier: Arc::new(StaticBearerVerifier::new("good".to_string())),
+            demo: None,
         }
     }
 
@@ -214,6 +223,99 @@ mod tests {
                 .to_string();
             assert!(allowed.split(',').any(|item| item.trim() == method), "{method}: {allowed}");
         }
+    }
+
+    /// Cognito and Field's `/v1/erp/me` on one local port.
+    async fn fake_upstream(access_token: &'static str, tenants: &'static [&'static str]) -> String {
+        let app = Router::new()
+            .route(
+                "/",
+                post(move || async move {
+                    axum::Json(serde_json::json!({
+                        "AuthenticationResult": {
+                            "AccessToken": access_token,
+                            "ExpiresIn": 3600,
+                            "IdToken": "id",
+                            "RefreshToken": "refresh",
+                            "TokenType": "Bearer"
+                        }
+                    }))
+                }),
+            )
+            .route(
+                "/v1/erp/me",
+                get(move |headers: axum::http::HeaderMap| async move {
+                    if headers.get("authorization").and_then(|v| v.to_str().ok())
+                        != Some(&format!("Bearer {access_token}"))
+                    {
+                        return StatusCode::UNAUTHORIZED.into_response();
+                    }
+                    let tenants: Vec<_> = tenants
+                        .iter()
+                        .map(|id| serde_json::json!({ "id": id, "name": id }))
+                        .collect();
+                    axum::Json(serde_json::json!({
+                        "user": { "id": "us_demo", "email": null, "username": "demo" },
+                        "tenants": tenants
+                    }))
+                    .into_response()
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    async fn demo_login(
+        access_token: &'static str,
+        tenants: &'static [&'static str],
+    ) -> StatusCode {
+        let upstream = fake_upstream(access_token, tenants).await;
+        let mut state = state();
+        state.field_api_url = upstream.clone();
+        state.demo = Some(demo::DemoLogin::new(
+            format!("{upstream}/"),
+            "client".into(),
+            "demo".into(),
+            "pw".into(),
+            "tn_demo".into(),
+        ));
+        let request = Request::post(demo::PATH).body(Body::empty()).unwrap();
+        let response = router(state).oneshot(request).await.unwrap();
+        let status = response.status();
+        if status == StatusCode::OK {
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
+        status
+    }
+
+    #[tokio::test]
+    async fn demo_login_is_unavailable_until_configured() {
+        let request = Request::post(demo::PATH).body(Body::empty()).unwrap();
+        assert_eq!(status(request).await, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn demo_login_hands_out_a_session_only_for_the_demo_tenant_alone() {
+        assert_eq!(demo_login("good", &["tn_demo"]).await, StatusCode::OK);
+        assert_eq!(
+            demo_login("good", &["tn_demo", "tn_customer"]).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            demo_login("good", &["tn_customer"]).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            demo_login("good", &[]).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        // A token this API would not accept is never handed out.
+        assert_eq!(
+            demo_login("other", &["tn_demo"]).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
     }
 
     #[tokio::test]
