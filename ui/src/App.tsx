@@ -10,6 +10,7 @@ import {
   type AuthTenant,
   type Profile,
 } from './auth/session'
+import { LogoPage } from './fees/LogoPage'
 import { FeeDetailPage, FeeListPage, NewFeePage } from './fees/pages'
 import { currentRoute, migrateHashRoute, navigate, onRouteChange } from './navigate'
 
@@ -122,8 +123,9 @@ export function App() {
         <button className="link" onClick={signOut}>ログアウト</button>
       </header>
       <main className="content" key={auth.tenant.id}>
-        {route === 'new' ? <NewFeePage />
-          : route.startsWith('fees/') ? <FeeDetailPage id={decodeURIComponent(route.slice('fees/'.length))} />
+        {route === 'new' ? <NewFeePage tenant={auth.tenant} />
+          : route === 'payment-page' ? <LogoPage tenantName={auth.tenant.name} />
+          : route.startsWith('fees/') ? <FeeDetailPage key={route} id={decodeURIComponent(route.slice('fees/'.length))} tenant={auth.tenant} />
           : <FeeListPage />}
       </main>
     </div>

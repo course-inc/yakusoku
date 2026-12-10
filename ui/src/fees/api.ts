@@ -1,44 +1,59 @@
 import { fieldApiJson } from '../api'
-import { createFeeRequestBody, newIdempotencyKey, type FeeInvoice, type FeeList, type NewFeeInput } from './models'
+import { createFeeRequestBody, type Delivery, type FeeInvoice, type FeeList, type Submission } from './models'
 
 const BASE = '/v1/cancellation-fees'
 const feePath = (id: string, suffix = '') => `${BASE}/${encodeURIComponent(id)}${suffix}`
+const PAGE_SIZE = 100
 
-export function listFees(status?: string) {
-  const query = new URLSearchParams({ limit: '200' })
-  if (status) query.set('status', status)
-  return fieldApiJson<FeeList>(`${BASE}?${query}`)
+/**
+ * Every fee, page by page. The status filter is applied afterwards on the
+ * display status: a Sent fee past due is overdue here while Field still says Sent.
+ */
+export async function listAllFees() {
+  const items: FeeInvoice[] = []
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const page = await fieldApiJson<FeeList>(`${BASE}?limit=${PAGE_SIZE}&offset=${offset}`)
+    items.push(...page.items)
+    if (page.items.length < PAGE_SIZE) return items
+  }
 }
 
 export function getFee(id: string) {
   return fieldApiJson<FeeInvoice>(feePath(id))
 }
 
-/** `idempotencyKey` is fixed per form so a retried press lands on the same invoice. */
-export function createFee(input: NewFeeInput, idempotencyKey: string) {
+/** A retry with the same key and body returns the invoice Field already made. */
+export function createFee(submission: Submission, idempotencyKey: string) {
   return fieldApiJson<FeeInvoice>(BASE, {
     method: 'POST',
-    body: JSON.stringify(createFeeRequestBody(input, idempotencyKey)),
+    body: JSON.stringify(createFeeRequestBody(submission, idempotencyKey)),
   })
 }
 
-export function sendFee(id: string, channels: { sendSms: boolean; sendEmail: boolean }) {
-  return fieldApiJson<FeeInvoice>(feePath(id, '/send'), {
-    method: 'POST',
-    body: JSON.stringify({ idempotencyKey: newIdempotencyKey(), ...channels }),
-  })
-}
-
-/** Marks a fee paid that was settled outside the payment link (cash, transfer). */
+/** Makes the payment link and sends the first notice by the channels chosen at creation. */
 export function fulfillFee(id: string) {
   return fieldApiJson<FeeInvoice>(feePath(id, '/fulfill'), { method: 'POST', body: '{}' })
 }
 
-export function voidFee(id: string, reason: string) {
-  const idempotencyKey = newIdempotencyKey()
-  return fieldApiJson<FeeInvoice>(feePath(id, '/void'), {
+/** Sends again. The same key delivers at most once. */
+export function sendFee(id: string, idempotencyKey: string, channels: Delivery) {
+  return fieldApiJson<FeeInvoice>(feePath(id, '/send'), {
+    method: 'POST',
+    body: JSON.stringify({ idempotencyKey, ...channels }),
+  })
+}
+
+/** Only the recipient email and the notes can change after creation. */
+export function updateFee(id: string, body: { notes?: string; clientEmail?: string }) {
+  return fieldApiJson<FeeInvoice>(feePath(id), { method: 'PATCH', body: JSON.stringify(body) })
+}
+
+/** Voids an unpaid fee. A retry with the same key and reason replays the same void. */
+export async function voidFee(id: string, idempotencyKey: string, reason: string) {
+  const result = await fieldApiJson<{ invoice: FeeInvoice }>(feePath(id, '/void'), {
     method: 'POST',
     headers: { 'Idempotency-Key': idempotencyKey },
     body: JSON.stringify({ reason }),
   })
+  return result.invoice
 }
