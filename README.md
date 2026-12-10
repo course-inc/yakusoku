@@ -20,7 +20,7 @@ yakusoku は DB を持ちません。配信は Tachyon Cloud Apps です。
 | `tachyon.yaml` | Tachyon Cloud Apps の manifest（画面と API の 2 アプリ） |
 | `AGENTS.md`, `.claude/skills/` | コーディングエージェント向けのルールと skill |
 
-画面のパス: 一覧 `/`、新規作成 `/new`、詳細 `/fees/{id}`、支払いページのロゴ `/payment-page`、月次実績 `/results`、週次メール `/weekly-email`。
+画面のパス: 一覧 `/`、新規作成 `/new`、詳細 `/fees/{id}`、支払いページのロゴ `/payment-page`、月次実績 `/results`、週次メール `/weekly-email`、デモの入口 `/demo`。
 
 ### 認証
 
@@ -51,6 +51,18 @@ SMS・メール送付、入金の反映はすべて Field が行います。
 
 API の `/field-api/*` はこれらのパスだけを中継し、それ以外（`/v1/invoices` など）は 404 を返します。
 作成時の `idempotencyKey` はフォームごとに 1 つなので、応答が返らず押し直しても二重請求になりません。
+
+## デモ（ログインなし）
+
+https://yakusoku.txcloud.app/demo を開くと、ログインせずに見本のゴルフ場（デモ ゴルフ倶楽部）で一連の流れを試せます。
+ログイン画面の「ログインせずにデモを見る」からも入れます。
+
+- 請求作成 → SMS/メールの案内 → 支払いページで支払う → 一覧・詳細が入金ずみになる → 月次実績・週次メール、まで同じ画面で動きます。
+- Field には一切つながりません。`ui/src/demo/field.ts` がブラウザの中で `/v1/cancellation-fees` などに Field と同じ形で答え、データはそのブラウザの localStorage にだけ残ります。
+- SMS・メールは送らず、画面上部の「送ったSMS・メール」（`/demo/outbox`）に本文を残します。今週の週次メールの見本もここに出ます。
+- 支払いリンクは Stripe ではなくデモの支払いページ（`/demo/pay/{id}`）です。ボタンでカードなしに入金ずみになります。
+- 見本データは約 5 か月分（入金ずみ・送付ずみ・期限すぎ・取り消し・送れなかった）。「最初の状態に戻す」でいつでも戻せます。
+- 見本の宛先は `@example.com` と `090-0000-01xx` の架空のものだけです。
 
 ## ローカルで動かす
 
