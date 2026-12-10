@@ -9,7 +9,7 @@
  * It answers the same paths and shapes the screens use against Field, so the
  * screens need no demo branches of their own.
  */
-import { BUILTIN_TEMPLATES } from '../fees/templates'
+import { BUILTIN_TEMPLATES, renderSubject, renderTemplate as renderNotice, type PreviewValues } from '../fees/templates'
 import type { FeeInvoice, FeeStatus } from '../fees/models'
 import { addDays, CANCELLATION_FEE_MARKER, TIME_ZONE } from '../fees/models'
 import type { DigestSettings, FeeSummary, MonthSummary } from '../fees/results'
@@ -35,7 +35,8 @@ type Wording = { smsMessage?: string; email?: { subject: string; body: string };
 export type DemoCustomer = { id: string; name: string; name_kana: string; phone: string; email: string }
 
 export type DemoState = {
-  version: 1
+  version: 2
+  /** The last invoice number used. Messages are numbered apart from it. */
   seq: number
   fees: FeeInvoice[]
   wording: Record<string, Wording>
@@ -56,7 +57,7 @@ export class DemoApiError extends Error {
 
 // --- storage ------------------------------------------------------------------
 
-export const DEMO_STATE_KEY = 'yakusoku.demo.state.v1'
+export const DEMO_STATE_KEY = 'yakusoku.demo.state.v2'
 
 export type DemoStore = { load(): DemoState | undefined; save(state: DemoState): void; clear(): void }
 
@@ -69,7 +70,7 @@ export const browserStore: DemoStore = {
       const raw = localStorage.getItem(DEMO_STATE_KEY)
       if (!raw) return memory
       const parsed = JSON.parse(raw) as DemoState
-      return parsed.version === 1 ? parsed : undefined
+      return parsed.version === 2 ? parsed : undefined
     } catch {
       return memory
     }
@@ -174,7 +175,7 @@ export function demoPaymentUrl(id: string, origin = demoOrigin()) {
 
 export function seedState(now = new Date(), origin = demoOrigin()): DemoState {
   const state: DemoState = {
-    version: 1,
+    version: 2,
     seq: 0,
     fees: [],
     wording: {},
@@ -292,19 +293,32 @@ function japaneseDate(iso: string) {
   return `${year}年${month}月${day}日`
 }
 
-/** Fills a template the way Field does for the cancellation-fee notice. */
-export function renderTemplate(template: string, fee: FeeInvoice, state: Pick<DemoState, 'profile' | 'wording'>) {
-  const values: Record<string, string> = {
+function previewValues(fee: FeeInvoice, state: Pick<DemoState, 'profile' | 'wording'>): PreviewValues {
+  return {
     company: state.profile.displayName,
     customerName: fee.clientName ?? fee.billTo?.snapshot?.name ?? '',
-    amount: fee.totalAmount.toLocaleString('ja-JP'),
-    dueDate: japaneseDate(fee.dueDate),
-    url: fee.paymentLinkUrl ?? '',
-    invoiceNumber: fee.invoiceNumber,
+    amount: String(fee.totalAmount),
+    dueDate: fee.dueDate,
     reservation: state.wording[fee.id]?.reservation ?? '',
-    contact: state.profile.phoneNumber ?? state.profile.contactEmail ?? state.profile.displayName,
+    url: fee.paymentLinkUrl ?? undefined,
   }
-  return template.replace(/\{(\w+)\}/g, (whole, key: string) => values[key] ?? whole)
+}
+
+/**
+ * Fills a template exactly as the create form's preview does, so the outbox
+ * shows the same words the user saw before sending.
+ */
+export function renderTemplate(
+  template: { channel: 'sms' | 'email'; body: string },
+  fee: FeeInvoice,
+  state: Pick<DemoState, 'profile' | 'wording'>,
+) {
+  const contact = state.profile.phoneNumber ?? state.profile.contactEmail ?? state.profile.displayName
+  return renderNotice(template, previewValues(fee, state), { invoiceNumber: fee.invoiceNumber, contact })
+}
+
+export function renderDemoSubject(subject: string, fee: FeeInvoice, state: Pick<DemoState, 'profile' | 'wording'>) {
+  return renderSubject(subject, previewValues(fee, state))
 }
 
 const builtin = (id: string) => BUILTIN_TEMPLATES.find(template => template.id === id)!
@@ -331,11 +345,11 @@ function deliver(
     const phone = fee.clientPhone ?? ''
     const failed = forceSmsFailure || !/^\+[1-9]\d{10,14}$/.test(phone)
     const body = renderTemplate(
-      wording.smsMessage ?? builtin(reminder ? 'sms-reminder' : 'sms-initial').body,
+      { channel: 'sms', body: wording.smsMessage ?? builtin(reminder ? 'sms-reminder' : 'sms-initial').body },
       fee,
       state,
     )
-    state.outbox.unshift({ id: `msg_${nextNumber(state)}`, feeId: fee.id, invoiceNumber: fee.invoiceNumber, channel: 'sms', to: phone || '（番号なし）', body, sentAt, failed })
+    state.outbox.unshift({ id: `msg_${state.outbox.length + 1}`, feeId: fee.id, invoiceNumber: fee.invoiceNumber, channel: 'sms', to: phone || '（番号なし）', body, sentAt, failed })
     fee.smsDeliveryStatus = failed ? 'Failed' : 'Sent'
     fee.smsDeliveryFailureCode = !failed ? null
       : forceSmsFailure ? 'ProviderRequestFailed'
@@ -346,13 +360,13 @@ function deliver(
     const failed = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.endsWith('.invalid')
     const template = wording.email ?? builtin(reminder ? 'email-reminder' : 'email-initial')
     state.outbox.unshift({
-      id: `msg_${nextNumber(state)}`,
+      id: `msg_${state.outbox.length + 1}`,
       feeId: fee.id,
       invoiceNumber: fee.invoiceNumber,
       channel: 'email',
       to: email || '（アドレスなし）',
-      subject: renderTemplate(template.subject, fee, state),
-      body: renderTemplate(template.body, fee, state),
+      subject: renderDemoSubject(template.subject, fee, state),
+      body: renderTemplate({ channel: 'email', body: template.body }, fee, state),
       sentAt,
       failed,
     })
