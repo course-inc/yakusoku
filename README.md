@@ -20,7 +20,7 @@ yakusoku は DB を持ちません。配信は Tachyon Cloud Apps です。
 | `tachyon.yaml` | Tachyon Cloud Apps の manifest（画面と API の 2 アプリ） |
 | `AGENTS.md`, `.claude/skills/` | コーディングエージェント向けのルールと skill |
 
-画面のパス: 一覧 `/`、新規作成 `/new`、詳細 `/fees/{id}`。
+画面のパス: 一覧 `/`、新規作成 `/new`、詳細 `/fees/{id}`、支払いページのロゴ `/payment-page`、月次実績 `/results`、週次メール `/weekly-email`。
 
 ### 認証
 
@@ -46,6 +46,8 @@ SMS・メール送付、入金の反映はすべて Field が行います。
 | SMS / メールを再送 | `POST /v1/cancellation-fees/{id}/send` |
 | 支払い済みにする（現金・振込） | `POST /v1/cancellation-fees/{id}/fulfill` |
 | 取り消す | `POST /v1/cancellation-fees/{id}/void` |
+| 月次実績（送った月ごとの請求額と回収額） | `GET /v1/cancellation-fees/summary` |
+| 週次メールの設定を見る・保存する（送るのは Field） | `GET` / `PUT /v1/cancellation-fees/digest-settings` |
 
 API の `/field-api/*` はこれらのパスだけを中継し、それ以外（`/v1/invoices` など）は 404 を返します。
 作成時の `idempotencyKey` はフォームごとに 1 つなので、応答が返らず押し直しても二重請求になりません。

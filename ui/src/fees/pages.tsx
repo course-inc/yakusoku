@@ -123,6 +123,8 @@ export function FeeListPage() {
           <p className="muted">キャンセル料の請求を作って送り、入金を確認します。</p>
         </div>
         <div className="actions tight">
+          <button className="secondary" onClick={() => navigate('results')}>月次実績</button>
+          <button className="secondary" onClick={() => navigate('weekly-email')}>週次メール</button>
           <button className="secondary" onClick={() => navigate('payment-page')}>支払いページのロゴ</button>
           <button onClick={() => navigate('new')}>請求を作る</button>
         </div>
