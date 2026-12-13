@@ -9,7 +9,7 @@
  * It answers the same paths and shapes the screens use against Field, so the
  * screens need no demo branches of their own.
  */
-import { BUILTIN_TEMPLATES, renderSubject, renderTemplate as renderNotice, type PreviewValues } from '../fees/templates'
+import { BUILTIN_TEMPLATES, renderSubject, renderTemplate as renderNotice, TEMPLATE_WRITE_PATH, templateProblems, type PreviewValues } from '../fees/templates'
 import type { FeeInvoice, FeeStatus } from '../fees/models'
 import { addDays, CANCELLATION_FEE_MARKER, TIME_ZONE } from '../fees/models'
 import type { DigestSettings, FeeSummary, MonthSummary } from '../fees/results'
@@ -32,6 +32,8 @@ export type DemoMessage = {
 
 type Wording = { smsMessage?: string; email?: { subject: string; body: string }; reservation?: string }
 
+export type DemoTemplate = { id: string; channel: 'sms' | 'email'; name: string; subject: string; body: string; isDefault: boolean }
+
 export type DemoCustomer = { id: string; name: string; name_kana: string; phone: string; email: string }
 
 export type DemoState = {
@@ -44,6 +46,8 @@ export type DemoState = {
   /** Idempotency keys already used, to the result they gave. */
   keys: Record<string, string>
   digest: DigestSettings
+  /** Saved SMS and email templates. Absent in a state saved before templates could be edited. */
+  templates?: DemoTemplate[]
   profile: StorefrontProfile
   customers: DemoCustomer[]
 }
@@ -524,7 +528,17 @@ export function handleDemoRequest(
     }
     return answer(state.digest)
   }
-  if (route === `${FEES}/templates` && method === 'GET') return answer({ items: [] })
+  if (route === `${FEES}/templates` && method === 'GET') {
+    const channel = url.searchParams.get('channel')
+    const items = (state.templates ?? [])
+      .filter(item => item.channel === channel)
+      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name))
+      .map(({ channel: _, ...item }) => item)
+    return answer({ items })
+  }
+  if (route === TEMPLATE_WRITE_PATH || route.startsWith(`${TEMPLATE_WRITE_PATH}/`)) {
+    return answer(writeDemoTemplate(state, method, route, url.searchParams.get('document'), init))
+  }
   if (route === '/v1/field/storefront-profile') {
     if (method === 'PUT') {
       const body = parseBody(init) as StorefrontProfile
@@ -634,4 +648,35 @@ function searchCustomers(state: DemoState, params: URLSearchParams) {
     if (email) return customer.email === email
     return false
   }).slice(0, limit)
+}
+
+/** Field's template writes, kept in the demo state. */
+function writeDemoTemplate(state: DemoState, method: string, route: string, document: string | null, init: RequestInit) {
+  const channel = document === 'cancel_fee_sms' ? 'sms' : document === 'cancel_fee_email' ? 'email' : null
+  if (!channel) throw new DemoApiError('document is invalid', 400)
+  const templates = (state.templates ??= [])
+  const id = route === TEMPLATE_WRITE_PATH ? null : decodeURIComponent(route.slice(TEMPLATE_WRITE_PATH.length + 1))
+  if (method === 'DELETE' && id) {
+    const index = templates.findIndex(item => item.id === id && item.channel === channel)
+    if (index < 0) throw new DemoApiError('email template not found', 404)
+    templates.splice(index, 1)
+    return undefined
+  }
+  if (!(method === 'POST' && !id) && !(method === 'PUT' && id)) throw new DemoApiError('Not found', 404)
+  const body = parseBody(init) as { name?: string; subject?: string; body?: string; isDefault?: boolean }
+  const draft = { channel, name: String(body.name ?? ''), subject: String(body.subject ?? ''), body: String(body.body ?? ''), isDefault: body.isDefault === true } as const
+  const problem = templateProblems(draft)[0]
+  if (problem) throw new DemoApiError(problem, 400)
+  const name = draft.name.trim()
+  if (templates.some(item => item.channel === channel && item.name === name && item.id !== id)) {
+    throw new DemoApiError('an email template with this name already exists', 409)
+  }
+  const existing = id ? templates.find(item => item.id === id && item.channel === channel) : undefined
+  if (id && !existing) throw new DemoApiError('email template not found', 404)
+  if (draft.isDefault) for (const item of templates) if (item.channel === channel) item.isDefault = false
+  const saved: DemoTemplate = { id: id ?? `qemtpl_demo_${Date.now().toString(36)}`, channel, name, subject: draft.subject.trim(), body: draft.body, isDefault: draft.isDefault }
+  if (existing) Object.assign(existing, saved)
+  else templates.push(saved)
+  const { channel: _, ...answer } = saved
+  return answer
 }
