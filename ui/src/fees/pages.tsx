@@ -551,7 +551,7 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
                   <select value={smsTemplate.id} onChange={e => setSmsTemplateId(e.target.value)}>
                     {templates.sms.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
                   </select>
-                  <small className="hint">文面は Field の「キャンセル料のテンプレート」で増やしたり直したりできます。SMS を送る権限がないアカウントでは、決まった文面で送られます。</small>
+                  <small className="hint">文面は一覧の「文面の雛形」で増やしたり直したりできます。SMS を送る権限がないアカウントでは、決まった文面で送られます。</small>
                 </label>
                 <MessagePreview label="送られるSMSの見本" text={renderTemplate(smsTemplate, previewValues, standIns)} sms />
               </>
@@ -563,6 +563,7 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
                     <option value="">標準のメール</option>
                     {templates.email.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
                   </select>
+                  <small className="hint">文面は一覧の「文面の雛形」で増やしたり直したりできます。</small>
                 </label>
                 {emailTemplate ? (
                   <MessagePreview
