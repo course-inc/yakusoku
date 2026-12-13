@@ -5,7 +5,8 @@
 //! - `/field-api/*` forwards only the dedicated cancellation-fee API, its
 //!   monthly totals and weekly email settings included (and the storefront
 //!   profile, which holds the logo on the fee payment page, and a read-only
-//!   customer search for picking the fee's recipient). Field
+//!   customer search for picking the fee's recipient, and the writes of the
+//!   cancellation-fee SMS and email templates). Field
 //!   authorizes every call against the caller's own bearer, so yakusoku never
 //!   holds a service token and cannot widen what an operator may do.
 
@@ -31,7 +32,7 @@ pub async fn proxy_field_api(
     request: Request<Body>,
 ) -> Response<Body> {
     let path = format!("/{}", path.trim_start_matches('/'));
-    if !is_allowed_route(request.method(), &path) {
+    if !is_allowed_request(request.method(), &path, request.uri().query()) {
         return json_error(StatusCode::NOT_FOUND, "Field API path is not available");
     }
     let Ok(mut url) = reqwest::Url::parse(&state.field_api_url) else {
@@ -110,6 +111,33 @@ pub async fn proxy_field_api(
         .body(Body::from(bytes))
         .unwrap_or_else(|_| json_error(StatusCode::BAD_GATEWAY, "Field API response failed"))
 }
+
+/// The route rule below, plus the query rule of the template writes: Field
+/// keeps quotation, invoice and cancellation-fee templates behind one path,
+/// told apart by `?document=`. yakusoku may write only the cancellation-fee
+/// ones, so any other query is refused before it reaches Field.
+pub fn is_allowed_request(method: &Method, path: &str, query: Option<&str>) -> bool {
+    if is_template_write(method, path) {
+        return matches!(
+            query,
+            Some("document=cancel_fee_email" | "document=cancel_fee_sms")
+        );
+    }
+    is_allowed_route(method, path)
+}
+
+/// Saving a cancellation-fee SMS or email template. Field has no write under
+/// `/v1/cancellation-fees/templates`; its own settings screen saves them here.
+fn is_template_write(method: &Method, path: &str) -> bool {
+    if path == TEMPLATE_WRITE_PATH {
+        return method == Method::POST;
+    }
+    path.strip_prefix(TEMPLATE_WRITE_PATH)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .is_some_and(|id| is_id(id) && (method == Method::PUT || method == Method::DELETE))
+}
+
+const TEMPLATE_WRITE_PATH: &str = "/v1/erp/quotation-email/templates";
 
 /// Only the dedicated cancellation-fee API. A general `/v1/invoices` route is
 /// deliberately absent: yakusoku must not reach invoices it did not raise.
@@ -338,6 +366,31 @@ mod tests {
         assert!(!is_allowed_route(&Method::POST, "/v1/storekit/customers"));
         assert!(!is_allowed_route(&Method::GET, "/v1/storekit/customers/cus_01"));
         assert!(!is_allowed_route(&Method::DELETE, "/v1/storekit/customers/cus_01"));
+    }
+
+    #[test]
+    fn template_writes_only_reach_the_cancellation_fee_documents() {
+        let email = Some("document=cancel_fee_email");
+        let sms = Some("document=cancel_fee_sms");
+        let path = "/v1/erp/quotation-email/templates";
+        assert!(is_allowed_request(&Method::POST, path, email));
+        assert!(is_allowed_request(&Method::POST, path, sms));
+        assert!(is_allowed_request(&Method::PUT, &format!("{path}/qemtpl_01"), sms));
+        assert!(is_allowed_request(&Method::DELETE, &format!("{path}/qemtpl_01"), email));
+
+        for query in [None, Some(""), Some("document=quotation"), Some("document=invoice"),
+            Some("document=cancel_fee_email&document=quotation"), Some("document=cancel_fee_email&x=1")] {
+            assert!(!is_allowed_request(&Method::POST, path, query), "{query:?}");
+            assert!(!is_allowed_request(&Method::PUT, &format!("{path}/qemtpl_01"), query), "{query:?}");
+        }
+        assert!(!is_allowed_request(&Method::GET, path, email));
+        assert!(!is_allowed_request(&Method::PUT, path, email));
+        assert!(!is_allowed_request(&Method::POST, &format!("{path}/qemtpl_01"), email));
+        assert!(!is_allowed_request(&Method::PUT, &format!("{path}/a/b"), email));
+        assert!(!is_allowed_request(&Method::DELETE, &format!("{path}/"), email));
+        assert!(!is_allowed_request(&Method::POST, "/v1/erp/quotation-email/send", email));
+        // Other routes are unaffected by the query.
+        assert!(is_allowed_request(&Method::GET, "/v1/cancellation-fees", Some("limit=100")));
     }
 
     #[test]

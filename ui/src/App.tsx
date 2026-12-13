@@ -16,6 +16,7 @@ import { demoProfile, enterDemo, exitDemo, isDemo, isLiveDemo, resetDemo, setLiv
 import { LogoPage } from './fees/LogoPage'
 import { FeeDetailPage, FeeListPage, NewFeePage } from './fees/pages'
 import { MonthlyResultsPage, WeeklyEmailPage } from './fees/ResultsPage'
+import { TemplatesPage } from './fees/TemplatesPage'
 import { currentRoute, migrateHashRoute, navigate, onRouteChange } from './navigate'
 
 type AuthState =
@@ -202,6 +203,7 @@ export function App() {
           : route === 'payment-page' ? <LogoPage tenantName={auth.tenant.name} />
           : route === 'results' ? <MonthlyResultsPage />
           : route === 'weekly-email' ? <WeeklyEmailPage />
+          : route === 'templates' ? <TemplatesPage />
           : route === 'demo/outbox' && isDemo() ? <DemoOutboxPage />
           : route.startsWith('fees/') ? <FeeDetailPage key={route} id={decodeURIComponent(route.slice('fees/'.length))} tenant={auth.tenant} />
           : <FeeListPage />}

@@ -7,7 +7,7 @@ import {
   renderTemplate,
   type NotificationTemplate,
 } from './templates'
-import { SAMPLE_PAYMENT_URL, smsPartCount } from './templates'
+import { isBuiltin, SAMPLE_PAYMENT_URL, smsPartCount, templateProblems, type TemplateDraft } from './templates'
 
 const saved = (overrides: Partial<NotificationTemplate>): NotificationTemplate => ({
   id: 'tpl_1',
@@ -106,5 +106,31 @@ describe('smsPartCount', () => {
     expect(smsPartCount('あ'.repeat(134))).toBe(2)
     expect(smsPartCount('あ'.repeat(135))).toBe(3)
     expect(smsPartCount('')).toBe(1)
+  })
+})
+
+describe('templateProblems', () => {
+  const draft = (overrides: Partial<TemplateDraft>): TemplateDraft => ({
+    channel: 'sms', name: '雨天中止', subject: '', body: '{company}\n{url}', isDefault: false, ...overrides,
+  })
+
+  it('accepts what Field accepts', () => {
+    expect(templateProblems(draft({}))).toEqual([])
+    expect(templateProblems(draft({ channel: 'email', subject: '【{company}】', body: '{customerName} 様 {reservation} {contact}' }))).toEqual([])
+  })
+
+  it('names what Field would refuse', () => {
+    expect(templateProblems(draft({ name: ' ' })).join()).toContain('名前')
+    expect(templateProblems(draft({ body: '' })).join()).toContain('本文')
+    expect(templateProblems(draft({ body: 'あ'.repeat(501) })).join()).toContain('500')
+    expect(templateProblems(draft({ body: '{customerName}' })).join()).toContain('{customerName}')
+    expect(templateProblems(draft({ body: '{nope}' })).join()).toContain('{nope}')
+    expect(templateProblems(draft({ channel: 'email', subject: '' })).join()).toContain('件名')
+    expect(templateProblems(draft({ channel: 'email', subject: 'a\nb' })).join()).toContain('件名')
+  })
+
+  it('tells built-in templates from saved ones', () => {
+    expect(isBuiltin({ id: 'sms-initial' })).toBe(true)
+    expect(isBuiltin({ id: 'qemtpl_01' })).toBe(false)
   })
 })

@@ -186,3 +186,103 @@ export function renderSubject(subject: string, values: PreviewValues) {
     return placeholder
   })
 }
+
+// --- saving -------------------------------------------------------------------
+
+/**
+ * Field saves the cancellation-fee templates with its quotation-email template
+ * API, told apart by `?document=`. The yakusoku API lets only these two
+ * documents through.
+ */
+export const TEMPLATE_WRITE_PATH = '/v1/erp/quotation-email/templates'
+const DOCUMENTS: Record<NotificationChannel, string> = { email: 'cancel_fee_email', sms: 'cancel_fee_sms' }
+
+export const CHANNEL_NAMES: Record<NotificationChannel, string> = { sms: 'SMS', email: 'メール' }
+
+/** The placeholders Field fills in. The last three exist only in email. */
+export const PLACEHOLDERS: readonly { key: string; label: string; emailOnly?: boolean }[] = [
+  { key: 'company', label: '施設名' },
+  { key: 'amount', label: '金額' },
+  { key: 'dueDate', label: '支払期限' },
+  { key: 'url', label: '支払いリンク' },
+  { key: 'invoiceNumber', label: '請求書番号' },
+  { key: 'customerName', label: 'お客様名', emailOnly: true },
+  { key: 'reservation', label: '対象のご予約', emailOnly: true },
+  { key: 'contact', label: '問い合わせ先', emailOnly: true },
+]
+const ALWAYS_KEYS = ['company', 'amount', 'currency', 'dueDate', 'invoiceNumber', 'url']
+const EMAIL_ONLY_KEYS = ['customerName', 'reservation', 'contact']
+
+export const MAX_TEMPLATE_NAME = 255
+export const MAX_SMS_BODY = 500
+export const MAX_EMAIL_BODY = 10_000
+export const MAX_SUBJECT = 255
+
+export type TemplateDraft = {
+  channel: NotificationChannel
+  name: string
+  subject: string
+  body: string
+  isDefault: boolean
+}
+
+/** The same checks Field makes, so the operator hears why before saving. */
+export function templateProblems(draft: TemplateDraft): string[] {
+  const problems: string[] = []
+  const sms = draft.channel === 'sms'
+  const name = draft.name.trim()
+  if (!name) problems.push('雛形の名前を入れてください。')
+  else if ([...name].length > MAX_TEMPLATE_NAME) problems.push(`雛形の名前は${MAX_TEMPLATE_NAME}文字以内にしてください。`)
+  const maxBody = sms ? MAX_SMS_BODY : MAX_EMAIL_BODY
+  if (!draft.body.trim() || [...draft.body].length > maxBody) problems.push(`本文は1〜${maxBody}文字で入力してください。`)
+  if (!sms && (!draft.subject.trim() || [...draft.subject].length > MAX_SUBJECT || /[\u0000-\u001f\u007f]/.test(draft.subject))) {
+    problems.push(`件名は${MAX_SUBJECT}文字以内で1行に入力してください。`)
+  }
+  const texts = sms ? [draft.body] : [draft.subject, draft.body]
+  for (const key of unknownPlaceholders(texts, sms)) problems.push(`差し込み項目 {${key}} は${sms ? 'SMS では' : ''}使えません。`)
+  return problems
+}
+
+function unknownPlaceholders(texts: string[], sms: boolean) {
+  const allowed = sms ? ALWAYS_KEYS : [...ALWAYS_KEYS, ...EMAIL_ONLY_KEYS]
+  const found = new Set<string>()
+  for (const text of texts) {
+    for (const match of text.matchAll(/\{(\w+)\}/g)) {
+      if (!allowed.includes(match[1]!)) found.add(match[1]!)
+    }
+  }
+  return [...found]
+}
+
+/** A built-in template has no row in Field: saving it creates one of the same name, which replaces it. */
+export function isBuiltin(template: Pick<NotificationTemplate, 'id'>) {
+  return BUILTIN_TEMPLATES.some(item => item.id === template.id)
+}
+
+export async function saveTemplate(id: string | null, draft: TemplateDraft): Promise<NotificationTemplate> {
+  const body = {
+    name: draft.name.trim(),
+    // SMS has no subject; Field stores an empty one.
+    subject: draft.channel === 'sms' ? '' : draft.subject.trim(),
+    body: draft.body,
+    isDefault: draft.isDefault,
+  }
+  const query = `?document=${DOCUMENTS[draft.channel]}`
+  const path = id ? `${TEMPLATE_WRITE_PATH}/${encodeURIComponent(id)}${query}` : `${TEMPLATE_WRITE_PATH}${query}`
+  const saved = await fieldApiJson<SavedTemplate>(path, { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) })
+  return {
+    id: saved.id,
+    channel: draft.channel,
+    name: saved.name,
+    subject: saved.subject ?? '',
+    body: saved.body,
+    isDefault: saved.isDefault === true,
+  }
+}
+
+export async function deleteTemplate(template: Pick<NotificationTemplate, 'id' | 'channel'>) {
+  await fieldApiJson<void>(
+    `${TEMPLATE_WRITE_PATH}/${encodeURIComponent(template.id)}?document=${DOCUMENTS[template.channel]}`,
+    { method: 'DELETE' },
+  )
+}
