@@ -5,7 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Centered, Details, ErrorText, MessageBox, PageHeader, Panel, PanelTitle, StatusPill } from '@/components/page'
 import { logoDataUrl } from '../fees/logo'
 import { statusLabel, yen } from '../fees/models'
-import { navigate } from '../navigate'
+import { navigate, routePath } from '../navigate'
 import { weeklyDigestPreview, type DemoMessage } from './field'
 import { demoState, isDemo, payInDemo } from './mode'
 
@@ -123,7 +123,7 @@ function OutboxMessage({ message }: { message: DemoMessage }) {
             {dateTime(message.sentAt)} ·{' '}
             <a
               className="text-primary underline-offset-4 hover:underline"
-              href={`/fees/${encodeURIComponent(message.feeId)}`}
+              href={routePath(`fees/${encodeURIComponent(message.feeId)}`)}
               onClick={event => {
                 event.preventDefault()
                 navigate(`fees/${encodeURIComponent(message.feeId)}`)
