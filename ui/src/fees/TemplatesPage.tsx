@@ -1,4 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
+import { ConfirmButton, ErrorText, Field, LoadError, MessageBox, PageHeader, Panel, PanelTitle, Problems, SuccessText } from '@/components/page'
+import { cn } from '@/lib/utils'
 import { ApiError } from '../api'
 import { navigate } from '../navigate'
 import {
@@ -81,51 +89,50 @@ export function TemplatesPage() {
   }
 
   return (
-    <section className="stack">
-      <div className="page-head">
-        <div>
-          <h1>文面の雛形</h1>
-          <p className="muted">請求を送るときの SMS とメールの文面を、雛形として追加・変更できます。雛形は Field に保存され、請求を作る画面で選べます。</p>
-        </div>
-        <button className="secondary" onClick={() => navigate('')}>キャンセル料に戻る</button>
-      </div>
-      <div className="toolbar">
-        <div className="segmented" role="tablist">
-          {(['sms', 'email'] as const).map(value => (
-            <button
-              key={value}
-              role="tab"
-              aria-selected={channel === value}
-              className={channel === value ? 'active' : 'secondary'}
-              onClick={() => switchChannel(value)}
-            >
-              {CHANNEL_NAMES[value]}
-            </button>
-          ))}
-        </div>
-        <span className="spacer" />
-        <button onClick={() => { setNotice(null); setEditing({ id: null, draft: emptyDraft(channel) }) }}>雛形を追加</button>
-      </div>
-      {notice ? <p className="notice">{notice}</p> : null}
-      {loadError ? (
-        <div className="error">{loadError} <button className="link" onClick={() => setReload(n => n + 1)}>もう一度</button></div>
-      ) : saved === null ? <p>読み込んでいます…</p> : (
-        <div className="template-layout">
-          <ul className="template-list">
-            {templates.map(template => (
-              <li key={template.id}>
-                <button
-                  className={`template-item${editing && editing.draft.name === template.name && editing.draft.channel === template.channel ? ' active' : ''}`}
-                  onClick={() => edit(template)}
-                >
-                  <strong>{template.name}</strong>
-                  <span className="muted small">
-                    {isBuiltin(template) ? '標準' : '保存ずみ'}
-                    {template.isDefault ? '・最初に選ばれる' : ''}
-                  </span>
-                </button>
-              </li>
+    <section className="grid gap-4">
+      <PageHeader
+        title="文面の雛形"
+        description="請求を送るときの SMS とメールの文面を、雛形として追加・変更できます。雛形は Field に保存され、請求を作る画面で選べます。"
+        actions={<Button variant="outline" onClick={() => navigate('')}>キャンセル料に戻る</Button>}
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Tabs value={channel} onValueChange={value => switchChannel(value as NotificationChannel)}>
+          <TabsList>
+            {(['sms', 'email'] as const).map(value => (
+              <TabsTrigger key={value} value={value} className="px-4">{CHANNEL_NAMES[value]}</TabsTrigger>
             ))}
+          </TabsList>
+        </Tabs>
+        <Button onClick={() => { setNotice(null); setEditing({ id: null, draft: emptyDraft(channel) }) }}>雛形を追加</Button>
+      </div>
+      {notice ? <SuccessText>{notice}</SuccessText> : null}
+      {loadError ? (
+        <LoadError message={loadError} onRetry={() => setReload(n => n + 1)} />
+      ) : saved === null ? <p>読み込んでいます…</p> : (
+        <div className="grid items-start gap-4 md:grid-cols-[minmax(200px,260px)_1fr]">
+          <ul className="grid gap-1.5">
+            {templates.map(template => {
+              const active = editing !== null && editing.draft.name === template.name && editing.draft.channel === template.channel
+              return (
+                <li key={template.id}>
+                  <button
+                    type="button"
+                    aria-current={active || undefined}
+                    className={cn(
+                      'grid w-full gap-0.5 rounded-lg border bg-card px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+                      active && 'border-primary bg-accent',
+                    )}
+                    onClick={() => edit(template)}
+                  >
+                    <strong className="font-semibold">{template.name}</strong>
+                    <span className="text-xs text-muted-foreground">
+                      {isBuiltin(template) ? '標準' : '保存ずみ'}
+                      {template.isDefault ? '・最初に選ばれる' : ''}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
           </ul>
           {editing ? (
             <TemplateEditor
@@ -150,7 +157,7 @@ export function TemplatesPage() {
               }}
             />
           ) : (
-            <div className="panel muted">左の雛形を選ぶと、文面を直せます。新しく作るときは「雛形を追加」を押してください。</div>
+            <Panel><p className="text-sm text-muted-foreground">左の雛形を選ぶと、文面を直せます。新しく作るときは「雛形を追加」を押してください。</p></Panel>
           )}
         </div>
       )}
@@ -205,7 +212,6 @@ function TemplateEditor({ editing, onCancel, onSaved, onDeleted }: {
 
   async function remove() {
     if (!editing.id) return
-    if (!window.confirm(`「${draft.name}」を削除します。元に戻せません。よろしいですか？`)) return
     setBusy(true)
     setError(null)
     try {
@@ -218,49 +224,56 @@ function TemplateEditor({ editing, onCancel, onSaved, onDeleted }: {
   }
 
   return (
-    <div className="panel stack form">
-      <h2>{editing.id ? '雛形を直す' : '雛形を追加する'}（{CHANNEL_NAMES[draft.channel]}）</h2>
-      <label>雛形の名前
-        <input value={draft.name} onChange={e => update({ name: e.target.value })} placeholder="例: 雨天中止のご案内" />
-        <small className="hint">標準の雛形と同じ名前で保存すると、その標準の雛形の代わりに使われます。</small>
-      </label>
+    <Panel>
+      <PanelTitle>{editing.id ? '雛形を直す' : '雛形を追加する'}（{CHANNEL_NAMES[draft.channel]}）</PanelTitle>
+      <Field label="雛形の名前" htmlFor="template-name" hint="標準の雛形と同じ名前で保存すると、その標準の雛形の代わりに使われます。">
+        <Input id="template-name" value={draft.name} onChange={e => update({ name: e.target.value })} placeholder="例: 雨天中止のご案内" />
+      </Field>
       {sms ? null : (
-        <label>件名
-          <input value={draft.subject} onChange={e => update({ subject: e.target.value })} />
-        </label>
+        <Field label="件名" htmlFor="template-subject">
+          <Input id="template-subject" value={draft.subject} onChange={e => update({ subject: e.target.value })} />
+        </Field>
       )}
-      <label>本文
-        <textarea ref={bodyRef} rows={sms ? 5 : 14} value={draft.body} onChange={e => update({ body: e.target.value })} />
-      </label>
-      <div className="placeholder-chips">
-        <span className="muted small">差し込み:</span>
+      <Field label="本文" htmlFor="template-body">
+        <Textarea id="template-body" ref={bodyRef} rows={sms ? 5 : 14} value={draft.body} onChange={e => update({ body: e.target.value })} />
+      </Field>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-sm text-muted-foreground">差し込み:</span>
         {PLACEHOLDERS.filter(item => !(sms && item.emailOnly)).map(item => (
-          <button key={item.key} type="button" className="chip" onClick={() => insert(item.key)}>{item.label}</button>
+          <Button key={item.key} type="button" variant="outline" size="xs" className="rounded-full" onClick={() => insert(item.key)}>{item.label}</Button>
         ))}
       </div>
       {sms ? (
-        <p className="muted small">
+        <p className="text-sm text-muted-foreground">
           見本の長さ {smsCharacterCount(preview)} 文字・{smsPartCount(preview)} 通分。支払いリンクを入れないと、最後に自動で付きます。
         </p>
-      ) : <p className="muted small">支払いリンクを入れないと、最後に自動で付きます。</p>}
-      <label className="check">
-        <input type="checkbox" checked={draft.isDefault} onChange={e => update({ isDefault: e.target.checked })} />
-        <span>請求を作る画面で、最初からこの雛形を選んでおく</span>
-      </label>
-      <div className="message-preview" aria-label="送られる文面の見本">
-        <span className="muted small">送られる文面の見本</span>
-        {sms ? null : <div className="message-preview-subject">{renderSubject(draft.subject, SAMPLE)}</div>}
-        <pre>{preview}</pre>
+      ) : <p className="text-sm text-muted-foreground">支払いリンクを入れないと、最後に自動で付きます。</p>}
+      <div className="flex items-start gap-3">
+        <Checkbox id="template-default" checked={draft.isDefault} onCheckedChange={value => update({ isDefault: value === true })} />
+        <Label htmlFor="template-default" className="font-normal">請求を作る画面で、最初からこの雛形を選んでおく</Label>
       </div>
-      {touched && problems.length > 0 ? (
-        <ul className="alert danger">{problems.map(problem => <li key={problem}>{problem}</li>)}</ul>
-      ) : null}
-      {error ? <p className="error">{error}</p> : null}
-      <div className="actions tight">
-        <button disabled={busy} onClick={() => void save()}>{busy ? '保存しています…' : '保存する'}</button>
-        <button className="secondary" disabled={busy} onClick={onCancel}>閉じる</button>
-        {editing.id ? <button className="danger" disabled={busy} onClick={() => void remove()}>削除する</button> : null}
+      <MessageBox
+        aria-label="送られる文面の見本"
+        label={<span className="font-normal text-muted-foreground">送られる文面の見本</span>}
+        subject={sms ? undefined : renderSubject(draft.subject, SAMPLE)}
+        text={preview}
+      />
+      {touched && problems.length > 0 ? <Problems problems={problems} /> : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={busy} onClick={() => void save()}>{busy ? '保存しています…' : '保存する'}</Button>
+        <Button variant="outline" disabled={busy} onClick={onCancel}>閉じる</Button>
+        {editing.id ? (
+          <ConfirmButton
+            label="削除する"
+            disabled={busy}
+            title="雛形を削除します"
+            description={`「${draft.name}」を削除します。元に戻せません。よろしいですか？`}
+            confirmLabel="削除する"
+            onConfirm={() => void remove()}
+          />
+        ) : null}
       </div>
-    </div>
+    </Panel>
   )
 }

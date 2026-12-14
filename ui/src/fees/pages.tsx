@@ -1,4 +1,31 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  ConfirmButton,
+  Details,
+  ErrorText,
+  Field,
+  Hint,
+  LoadError,
+  MessageBox,
+  Metric,
+  Metrics,
+  PageHeader,
+  Panel,
+  PanelTitle,
+  Problems,
+  StatusPill,
+  SuccessText,
+} from '@/components/page'
+import { cn } from '@/lib/utils'
 import type { AuthTenant } from '../auth/session'
 import { CustomerPicker } from './CustomerPicker'
 import type { Customer } from './customers'
@@ -62,17 +89,11 @@ function message(error: unknown, fallback = 'エラーが発生しました') {
 }
 
 function StatusBadge({ status }: { status: string }) {
-  return <span className={`status status-${status.toLowerCase()}`}>{statusLabel(status)}</span>
+  return <StatusPill status={status} label={statusLabel(status)} />
 }
 
-function Metric({ label, value, tone }: { label: string; value: string; tone?: 'warning' | 'danger' | 'success' }) {
-  return (
-    <div className={`metric${tone ? ` metric-${tone}` : ''}`}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  )
-}
+/** Columns the list hides on a phone, as before: state and amount. */
+const WIDE_ONLY = 'hidden sm:table-cell'
 
 /**
  * Runs one delivery operation durably: saved before it is sent, cleared on any
@@ -118,61 +139,72 @@ export function FeeListPage() {
   const summary = summarize(visible, businessDate)
 
   return (
-    <section className="stack">
-      <div className="page-head">
-        <div>
-          <h1>キャンセル料</h1>
-          <p className="muted">キャンセル料の請求を作って送り、入金を確認します。</p>
-        </div>
-        <div className="actions tight">
-          <button className="secondary" onClick={() => navigate('results')}>月次実績</button>
-          <button className="secondary" onClick={() => navigate('weekly-email')}>週次メール</button>
-          <button className="secondary" onClick={() => navigate('templates')}>文面の雛形</button>
-          <button className="secondary" onClick={() => navigate('payment-page')}>支払いページのロゴ</button>
-          <button onClick={() => navigate('new')}>請求を作る</button>
-        </div>
-      </div>
-      <div className="metrics">
+    <section className="grid gap-4">
+      <PageHeader
+        title="キャンセル料"
+        description="キャンセル料の請求を作って送り、入金を確認します。"
+        actions={(
+          <>
+            <Button variant="outline" onClick={() => navigate('results')}>月次実績</Button>
+            <Button variant="outline" onClick={() => navigate('weekly-email')}>週次メール</Button>
+            <Button variant="outline" onClick={() => navigate('templates')}>文面の雛形</Button>
+            <Button variant="outline" onClick={() => navigate('payment-page')}>支払いページのロゴ</Button>
+            <Button onClick={() => navigate('new')}>請求を作る</Button>
+          </>
+        )}
+      />
+      <Metrics>
         <Metric label="表示中" value={`${summary.count} 件`} />
         <Metric label="未入金" value={yen(summary.unpaid)} tone={summary.unpaid > 0 ? 'warning' : undefined} />
         <Metric label="期限すぎ" value={`${summary.overdue} 件`} tone={summary.overdue > 0 ? 'danger' : undefined} />
         <Metric label="入金ずみ" value={yen(summary.paid)} tone="success" />
-      </div>
-      <div className="toolbar">
-        <label className="filter">
-          状態
-          <select value={status} onChange={e => setStatus(e.target.value as typeof status)}>
-            <option value="all">すべて</option>
-            {FEE_STATUSES.map(value => <option key={value} value={value}>{statusLabel(value)}</option>)}
-          </select>
-        </label>
-        <button className="link" onClick={() => setReload(n => n + 1)}>読み直す</button>
+      </Metrics>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm">
+          <Label htmlFor="fee-status-filter">状態</Label>
+          <Select value={status} onValueChange={value => setStatus(value as typeof status)}>
+            <SelectTrigger id="fee-status-filter" className="min-w-36 bg-card"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">すべて</SelectItem>
+              {FEE_STATUSES.map(value => <SelectItem key={value} value={value}>{statusLabel(value)}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <Button variant="ghost" size="sm" onClick={() => setReload(n => n + 1)}>読み直す</Button>
       </div>
       {error ? (
-        <div className="error">{error} <button className="link" onClick={() => setReload(n => n + 1)}>もう一度</button></div>
+        <LoadError message={error} onRetry={() => setReload(n => n + 1)} />
       ) : items === null ? <p>請求を読み込んでいます…</p>
         : visible.length === 0 ? (
-          <div className="empty">
+          <div className="rounded-lg border border-dashed bg-card p-7 text-center">
             <strong>キャンセル料の請求はありません</strong>
-            <p className="muted">請求を作ると、ここに出ます。</p>
+            <p className="mt-1.5 text-sm text-muted-foreground">請求を作ると、ここに出ます。</p>
           </div>
         ) : (
-          <table className="table">
-            <thead>
-              <tr><th>請求番号</th><th>請求先</th><th>状態</th><th>支払い期限</th><th className="num">請求額</th></tr>
-            </thead>
-            <tbody>
-              {visible.map(item => (
-                <tr key={item.id} onClick={() => navigate(`fees/${encodeURIComponent(item.id)}`)}>
-                  <td><strong>{item.invoiceNumber}</strong></td>
-                  <td>{item.clientName ?? item.billTo?.snapshot?.name ?? item.clientId ?? '—'}</td>
-                  <td><StatusBadge status={item.status} /></td>
-                  <td>{item.dueDate.slice(0, 10)}</td>
-                  <td className="num">{yen(item.totalAmount, item.currency)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="rounded-lg border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="px-3">請求番号</TableHead>
+                  <TableHead className="px-3">請求先</TableHead>
+                  <TableHead className={cn('px-3', WIDE_ONLY)}>状態</TableHead>
+                  <TableHead className="px-3">支払い期限</TableHead>
+                  <TableHead className={cn('px-3 text-right', WIDE_ONLY)}>請求額</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible.map(item => (
+                  <TableRow key={item.id} className="cursor-pointer" onClick={() => navigate(`fees/${encodeURIComponent(item.id)}`)}>
+                    <TableCell className="px-3 py-2.5 font-semibold">{item.invoiceNumber}</TableCell>
+                    <TableCell className="px-3 py-2.5 whitespace-normal">{item.clientName ?? item.billTo?.snapshot?.name ?? item.clientId ?? '—'}</TableCell>
+                    <TableCell className={cn('px-3 py-2.5', WIDE_ONLY)}><StatusBadge status={item.status} /></TableCell>
+                    <TableCell className="px-3 py-2.5">{item.dueDate.slice(0, 10)}</TableCell>
+                    <TableCell className={cn('px-3 py-2.5 text-right tabular-nums', WIDE_ONLY)}>{yen(item.totalAmount, item.currency)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         )}
     </section>
   )
@@ -188,19 +220,40 @@ function MessagePreview({ label, hint, subject, text, sms = false }: {
   sms?: boolean
 }) {
   return (
-    <div className="message-preview">
-      <strong>{label}</strong>
-      {subject ? <p className="message-preview-subject">{subject}</p> : null}
-      <pre>{text}</pre>
+    <MessageBox label={label} subject={subject} text={text}>
       {sms ? (
-        <span className="hint">
+        <Hint>
           {smsCharacterCount(text)}文字・{smsPartCount(text)}通ぶんとして送られます（70文字までが1通、こえると67文字ごとに1通）。
-        </span>
+        </Hint>
       ) : null}
-      {hint ? <span className="hint">{hint}</span> : null}
-    </div>
+      {hint ? <Hint>{hint}</Hint> : null}
+    </MessageBox>
   )
 }
+
+/** A checkbox with its title and one line under it. */
+function CheckOption({ id, checked, onChange, title, detail, className }: {
+  id: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+  title: string
+  detail: string
+  className?: string
+}) {
+  return (
+    // The whole box is the label, so a click anywhere in it toggles.
+    <Label htmlFor={id} className={cn('flex cursor-pointer items-start gap-3', className)}>
+      <Checkbox id={id} checked={checked} onCheckedChange={value => onChange(value === true)} className="mt-0.5" />
+      <span className="grid gap-1 leading-snug">
+        <strong>{title}</strong>
+        <span className="font-normal text-muted-foreground">{detail}</span>
+      </span>
+    </Label>
+  )
+}
+
+/** Field's standard email wording: Radix Select has no empty value. */
+const STANDARD_EMAIL = '__standard__'
 
 const PREVIEW_STAND_IN_NUMBER = '（請求書番号は作ったときに決まります）'
 
@@ -427,79 +480,101 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
   const locked = recovery !== null || created !== null
 
   return (
-    <section className="stack narrow">
-      <div className="page-head">
-        <div>
-          <h1>キャンセル料の請求</h1>
-          <p className="muted">支払いリンク付きの請求書を作って、選んだ方法で知らせます。</p>
-        </div>
-        <button className="secondary" onClick={() => navigate('')}>一覧へ</button>
-      </div>
+    <section className="mx-auto grid max-w-[760px] gap-4">
+      <PageHeader
+        title="キャンセル料の請求"
+        description="支払いリンク付きの請求書を作って、選んだ方法で知らせます。"
+        actions={<Button variant="outline" onClick={() => navigate('')}>一覧へ</Button>}
+      />
 
-      {error ? <div className="alert danger"><strong>作れませんでした</strong><p>{error}</p></div> : null}
+      {error ? (
+        <Alert variant="destructive">
+          <AlertTitle>作れませんでした</AlertTitle>
+          <AlertDescription><p>{error}</p></AlertDescription>
+        </Alert>
+      ) : null}
 
       {recovery && !created ? (
-        <div className="alert warning">
-          <strong>前回の請求作成を確認してください</strong>
-          <p>{recovery.invoiceId
-            ? '請求書はできていますが、最初のお知らせの結果を確認できていません。元の内容を変えずに、同じ初回処理を確認してください。'
-            : '前回の請求作成結果を確認できていません。元の内容を変えずに、同じ処理をやり直してください。'}</p>
-          <button disabled={submitting} onClick={() => setPending(recovery.submission)}>同じ内容でやり直す</button>
-        </div>
+        <Alert variant="warning">
+          <AlertTitle>前回の請求作成を確認してください</AlertTitle>
+          <AlertDescription>
+            <p>{recovery.invoiceId
+              ? '請求書はできていますが、最初のお知らせの結果を確認できていません。元の内容を変えずに、同じ初回処理を確認してください。'
+              : '前回の請求作成結果を確認できていません。元の内容を変えずに、同じ処理をやり直してください。'}</p>
+            <Button disabled={submitting} onClick={() => setPending(recovery.submission)}>同じ内容でやり直す</Button>
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {created && deliveryError ? (
-        <div className="alert warning">
-          <strong>請求書は作れました</strong>
-          <p>{deliveryUncertain
-            ? `${deliveryError}。最初の送信結果を確認できませんでした。同じ初回処理をもう一度確認します。`
-            : `${deliveryError}。請求書はできているので、送信だけやり直します。`}</p>
-          <div className="actions tight">
-            <button disabled={resending || patching || (needsEmailFix && !emailFixed)} onClick={() => void resend()}>
-              {resending ? '送り直しています…' : deliveryUncertain ? '初回の送信をもう一度確認する' : '送信だけやり直す'}
-            </button>
-            <button className="secondary" onClick={() => navigate(`fees/${encodeURIComponent(created.id)}`)}>請求の画面へ</button>
-          </div>
-        </div>
+        <Alert variant="warning">
+          <AlertTitle>請求書は作れました</AlertTitle>
+          <AlertDescription>
+            <p>{deliveryUncertain
+              ? `${deliveryError}。最初の送信結果を確認できませんでした。同じ初回処理をもう一度確認します。`
+              : `${deliveryError}。請求書はできているので、送信だけやり直します。`}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={resending || patching || (needsEmailFix && !emailFixed)} onClick={() => void resend()}>
+                {resending ? '送り直しています…' : deliveryUncertain ? '初回の送信をもう一度確認する' : '送信だけやり直す'}
+              </Button>
+              <Button variant="outline" onClick={() => navigate(`fees/${encodeURIComponent(created.id)}`)}>請求の画面へ</Button>
+            </div>
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {created && deliveryError && needsEmailFix ? (
-        <form className="panel form" onSubmit={fixEmail}>
-          <h2>メールの送り先を直す</h2>
-          <p className="muted">メールの送信が送り先のエラーで失敗しました。この請求書の送り先を直してから、もう一度送ってください。</p>
-          <label>送信先メールアドレス
-            <input type="email" required value={emailDraft} disabled={patching || resending}
-              onChange={e => { setEmailDraft(e.target.value); setEmailFixed(false); setPatchError(null) }} />
-          </label>
-          {patchError ? <p className="error">{patchError}</p> : null}
-          {emailFixed ? <p className="notice">送り先を直しました。「送信だけやり直す」で送ってください。</p> : null}
-          <div><button type="submit" disabled={patching || resending}>{patching ? '変更中…' : '変更する'}</button></div>
+        <form onSubmit={fixEmail}>
+          <Panel>
+            <PanelTitle>メールの送り先を直す</PanelTitle>
+            <p className="text-sm text-muted-foreground">メールの送信が送り先のエラーで失敗しました。この請求書の送り先を直してから、もう一度送ってください。</p>
+            <Field label="送信先メールアドレス" htmlFor="fix-email">
+              <Input id="fix-email" type="email" required value={emailDraft} disabled={patching || resending}
+                onChange={e => { setEmailDraft(e.target.value); setEmailFixed(false); setPatchError(null) }} />
+            </Field>
+            {patchError ? <ErrorText>{patchError}</ErrorText> : null}
+            {emailFixed ? <SuccessText>送り先を直しました。「送信だけやり直す」で送ってください。</SuccessText> : null}
+            <div><Button type="submit" disabled={patching || resending}>{patching ? '変更中…' : '変更する'}</Button></div>
+          </Panel>
         </form>
       ) : null}
 
-      <form className="stack" onSubmit={review}>
-        <fieldset className="plain" disabled={locked}>
-          <div className="panel form">
-            <h2>キャンセルの内容</h2>
-            <p className="muted">対象・金額・理由を、記録と同じにします。</p>
-            <div className="grid">
-              <label>対象の予約・注文<input placeholder="RSV-1001 / ORD-1001" value={input.reference} onChange={e => update('reference', e.target.value)} /></label>
-              <label>キャンセル料（円）
-                <input type="number" min={0} step={1} required value={input.amount} onChange={e => update('amount', Number(e.target.value))} />
-              </label>
-              <label>税額（円）
-                <input type="number" min={0} step={1} value={input.taxAmount} onChange={e => update('taxAmount', Number(e.target.value))} />
-              </label>
-              <label>理由<input placeholder="当日キャンセル" value={input.reason} onChange={e => update('reason', e.target.value)} /></label>
+      <form onSubmit={review}>
+        <fieldset className="grid min-w-0 gap-4" disabled={locked}>
+          <Panel>
+            <div className="space-y-1">
+              <PanelTitle>キャンセルの内容</PanelTitle>
+              <p className="text-sm text-muted-foreground">対象・金額・理由を、記録と同じにします。</p>
             </div>
-            <label>備考<textarea rows={3} placeholder="お客さまに伝える補足" value={input.notes} onChange={e => update('notes', e.target.value)} /></label>
-          </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="対象の予約・注文" htmlFor="fee-reference">
+                <Input id="fee-reference" placeholder="RSV-1001 / ORD-1001" value={input.reference} onChange={e => update('reference', e.target.value)} />
+              </Field>
+              <Field label="キャンセル料（円）" htmlFor="fee-amount">
+                <Input id="fee-amount" type="number" min={0} step={1} required value={input.amount} onChange={e => update('amount', Number(e.target.value))} />
+              </Field>
+              <Field label="税額（円）" htmlFor="fee-tax">
+                <Input id="fee-tax" type="number" min={0} step={1} value={input.taxAmount} onChange={e => update('taxAmount', Number(e.target.value))} />
+              </Field>
+              <Field label="理由" htmlFor="fee-reason">
+                <Input id="fee-reason" placeholder="当日キャンセル" value={input.reason} onChange={e => update('reason', e.target.value)} />
+              </Field>
+            </div>
+            <Field label="備考" htmlFor="fee-notes">
+              <Textarea id="fee-notes" rows={3} placeholder="お客さまに伝える補足" value={input.notes} onChange={e => update('notes', e.target.value)} />
+            </Field>
+          </Panel>
 
-          <div className="panel form">
-            <h2>請求先</h2>
-            <div className="grid">
-              <label>請求先の名前
+          <Panel>
+            <PanelTitle>請求先</PanelTitle>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field
+                label="請求先の名前"
+                htmlFor="fee-name"
+                hint="候補を選ぶと、名前と連絡先が入ります。請求書には表示された名前と連絡先だけが残り、顧客台帳は変わりません。"
+              >
                 <CustomerPicker
+                  id="fee-name"
                   name={input.name}
                   customer={customer}
                   disabled={locked}
@@ -511,60 +586,84 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
                     }
                   }}
                 />
-                <small className="hint">候補を選ぶと、名前と連絡先が入ります。請求書には表示された名前と連絡先だけが残り、顧客台帳は変わりません。</small>
-              </label>
-              <label>支払い期限<input type="date" required value={input.dueDate} onChange={e => update('dueDate', e.target.value)} /></label>
+              </Field>
+              <Field label="支払い期限" htmlFor="fee-due">
+                <Input id="fee-due" type="date" required value={input.dueDate} onChange={e => update('dueDate', e.target.value)} />
+              </Field>
             </div>
-          </div>
+          </Panel>
 
-          <div className="panel form">
-            <h2>送る方法</h2>
-            <p className="muted">請求書を作ると支払い用のURLができます。ここで選んだ方法でお客さまに知らせます。</p>
-            <div className="choices">
-              <label className={`choice${input.sendEmail ? ' selected' : ''}`}>
-                <input type="checkbox" checked={input.sendEmail} onChange={e => update('sendEmail', e.target.checked)} />
-                <span><strong>メール</strong><small>請求書と支払いリンク</small></span>
-              </label>
-              <label className={`choice${input.sendSms ? ' selected' : ''}`}>
-                <input type="checkbox" checked={input.sendSms} onChange={e => update('sendSms', e.target.checked)} />
-                <span><strong>SMS</strong><small>短い支払いの案内</small></span>
-              </label>
+          <Panel>
+            <div className="space-y-1">
+              <PanelTitle>送る方法</PanelTitle>
+              <p className="text-sm text-muted-foreground">請求書を作ると支払い用のURLができます。ここで選んだ方法でお客さまに知らせます。</p>
             </div>
-            <div className="grid">
-              <label>送り先のメール
-                <input type="email" required={input.sendEmail} placeholder="guest@example.com" value={input.email} onChange={e => update('email', e.target.value)} />
-              </label>
-              <label>送り先の電話番号
-                <input type="tel" required={input.sendSms} placeholder="09012345678" value={input.phone} onChange={e => update('phone', e.target.value)} />
-                <small className="hint">請求先の連絡先として残ります。SMS を送らないときも入れられます。</small>
-              </label>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <CheckOption
+                id="fee-send-email"
+                checked={input.sendEmail}
+                onChange={checked => update('sendEmail', checked)}
+                title="メール"
+                detail="請求書と支払いリンク"
+                className={cn('rounded-lg border px-3 py-2.5', input.sendEmail && 'border-primary bg-accent')}
+              />
+              <CheckOption
+                id="fee-send-sms"
+                checked={input.sendSms}
+                onChange={checked => update('sendSms', checked)}
+                title="SMS"
+                detail="短い支払いの案内"
+                className={cn('rounded-lg border px-3 py-2.5', input.sendSms && 'border-primary bg-accent')}
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="送り先のメール" htmlFor="fee-email">
+                <Input id="fee-email" type="email" required={input.sendEmail} placeholder="guest@example.com" value={input.email} onChange={e => update('email', e.target.value)} />
+              </Field>
+              <Field label="送り先の電話番号" htmlFor="fee-phone" hint="請求先の連絡先として残ります。SMS を送らないときも入れられます。">
+                <Input id="fee-phone" type="tel" required={input.sendSms} placeholder="09012345678" value={input.phone} onChange={e => update('phone', e.target.value)} />
+              </Field>
             </div>
             {input.sendSms ? (
-              <label className="check">
-                <input type="checkbox" checked={input.smsConsent} onChange={e => update('smsConsent', e.target.checked)} />
-                <span><strong>SMSの同意の確認</strong><br /><small>受け取る人が、取引のSMSを受け取ることに同意しています。</small></span>
-              </label>
+              <CheckOption
+                id="fee-sms-consent"
+                checked={input.smsConsent}
+                onChange={checked => update('smsConsent', checked)}
+                title="SMSの同意の確認"
+                detail="受け取る人が、取引のSMSを受け取ることに同意しています。"
+              />
             ) : null}
             {input.sendSms && smsTemplate ? (
               <>
-                <label>SMSの文面
-                  <select value={smsTemplate.id} onChange={e => setSmsTemplateId(e.target.value)}>
-                    {templates.sms.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
-                  </select>
-                  <small className="hint">文面は一覧の「文面の雛形」で増やしたり直したりできます。SMS を送る権限がないアカウントでは、決まった文面で送られます。</small>
-                </label>
+                <Field
+                  label="SMSの文面"
+                  htmlFor="fee-sms-template"
+                  hint="文面は一覧の「文面の雛形」で増やしたり直したりできます。SMS を送る権限がないアカウントでは、決まった文面で送られます。"
+                >
+                  <Select value={smsTemplate.id} onValueChange={setSmsTemplateId}>
+                    <SelectTrigger id="fee-sms-template" className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {templates.sms.map(template => <SelectItem key={template.id} value={template.id}>{template.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Field>
                 <MessagePreview label="送られるSMSの見本" text={renderTemplate(smsTemplate, previewValues, standIns)} sms />
               </>
             ) : null}
             {input.sendEmail ? (
               <>
-                <label>メールの文面
-                  <select value={emailTemplate?.id ?? ''} onChange={e => setEmailTemplateId(e.target.value)}>
-                    <option value="">標準のメール</option>
-                    {templates.email.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
-                  </select>
-                  <small className="hint">文面は一覧の「文面の雛形」で増やしたり直したりできます。</small>
-                </label>
+                <Field label="メールの文面" htmlFor="fee-email-template" hint="文面は一覧の「文面の雛形」で増やしたり直したりできます。">
+                  <Select
+                    value={emailTemplate?.id ?? STANDARD_EMAIL}
+                    onValueChange={value => setEmailTemplateId(value === STANDARD_EMAIL ? '' : value)}
+                  >
+                    <SelectTrigger id="fee-email-template" className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={STANDARD_EMAIL}>標準のメール</SelectItem>
+                      {templates.email.map(template => <SelectItem key={template.id} value={template.id}>{template.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Field>
                 {emailTemplate ? (
                   <MessagePreview
                     label="送られるメールの見本"
@@ -574,32 +673,39 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
                 ) : null}
               </>
             ) : null}
-            {templates.failed ? <p className="hint">保存したテンプレートを読み込めませんでした。用意されている文面から選べます。</p> : null}
-          </div>
+            {templates.failed ? <Hint>保存したテンプレートを読み込めませんでした。用意されている文面から選べます。</Hint> : null}
+          </Panel>
 
-          {touched && problems.length > 0 ? (
-            <ul className="alert danger">{problems.map(problem => <li key={problem}>{problem}</li>)}</ul>
-          ) : null}
+          {touched && problems.length > 0 ? <Problems problems={problems} /> : null}
 
-          <div className="sticky-submit">
-            <div><span className="muted">請求の金額</span> <strong>{yen(input.amount + input.taxAmount)}</strong></div>
-            <button type="submit" disabled={submitting || created !== null}>送る内容を確認する</button>
+          <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 shadow-sm">
+            <div><span className="text-sm text-muted-foreground">請求の金額</span> <strong className="tabular-nums">{yen(input.amount + input.taxAmount)}</strong></div>
+            <Button type="submit" disabled={submitting || created !== null}>送る内容を確認する</Button>
           </div>
         </fieldset>
       </form>
 
-      {pending ? (
-        <div className="sheet-backdrop" onClick={() => { if (!submitting) setPending(null) }}>
-          <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="confirm-title" onClick={e => e.stopPropagation()}>
-            <h2 id="confirm-title">この内容で送ります</h2>
-            <p className="muted">送ると支払いリンクが相手に届きます。送る前に確かめてください。</p>
-            <dl className="details">
-              <dt>請求先</dt><dd>{pending.recipientName}</dd>
-              <dt>送り先</dt><dd>{destinationSummary(pending)}</dd>
-              <dt>送る方法</dt><dd>{[pending.sendEmail ? 'メール' : null, pending.sendSms ? 'SMS' : null].filter(Boolean).join('・') || '送らない（リンクだけ作る）'}</dd>
-              <dt>請求額（税込）</dt><dd>{yen(pending.amount + pending.taxAmount)}</dd>
-              <dt>支払い期限</dt><dd>{pending.dueDate}</dd>
-            </dl>
+      <Dialog open={pending !== null} onOpenChange={open => { if (!open && !submitting) setPending(null) }}>
+        {pending ? (
+          <DialogContent
+            showCloseButton={!submitting}
+            className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-[560px]"
+            onEscapeKeyDown={event => { if (submitting) event.preventDefault() }}
+          >
+            <DialogHeader>
+              <DialogTitle>この内容で送ります</DialogTitle>
+              <DialogDescription>送ると支払いリンクが相手に届きます。送る前に確かめてください。</DialogDescription>
+            </DialogHeader>
+            <Details
+              className="py-1"
+              items={[
+                ['請求先', pending.recipientName],
+                ['送り先', destinationSummary(pending)],
+                ['送る方法', [pending.sendEmail ? 'メール' : null, pending.sendSms ? 'SMS' : null].filter(Boolean).join('・') || '送らない（リンクだけ作る）'],
+                ['請求額（税込）', yen(pending.amount + pending.taxAmount)],
+                ['支払い期限', pending.dueDate],
+              ]}
+            />
             {pending.sendSms && pending.smsMessage ? (
               <MessagePreview
                 label="送られるSMSの文面"
@@ -615,16 +721,16 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
                 text={renderTemplate({ channel: 'email', body: pending.emailTemplate.body }, pendingPreview(pending), standIns)}
               />
             ) : null}
-            {error ? <p className="error">{error}</p> : null}
-            <div className="actions">
-              <button className="secondary" disabled={submitting} onClick={() => setPending(null)}>戻って直す</button>
-              <button disabled={submitting} onClick={() => void send(pending)}>
+            {error ? <ErrorText>{error}</ErrorText> : null}
+            <DialogFooter>
+              <Button variant="outline" disabled={submitting} onClick={() => setPending(null)}>戻って直す</Button>
+              <Button disabled={submitting} onClick={() => void send(pending)}>
                 {submitting ? '作って送っています…' : '請求を作って送る'}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        ) : null}
+      </Dialog>
     </section>
   )
 }
@@ -718,7 +824,6 @@ export function FeeDetailPage({ id, tenant }: { id: string; tenant: AuthTenant }
 
   async function cancelFee() {
     if (!fee || !isOpen(fee.status) || voiding) return
-    if (!window.confirm('この請求を取り消します。取り消した請求は、元に戻せません。支払いリンクも使えなくなります。よろしいですか？')) return
     // One key per attempt: a retry after an unknown result replays the same void.
     voidKey.current ??= newIdempotencyKey()
     setVoiding(true)
@@ -745,7 +850,7 @@ export function FeeDetailPage({ id, tenant }: { id: string; tenant: AuthTenant }
 
   if (!fee) {
     return loadError
-      ? <div className="error">{loadError} <button className="link" onClick={() => void load()}>もう一度</button></div>
+      ? <LoadError message={loadError} onRetry={() => void load()} />
       : <p>請求を読み込んでいます…</p>
   }
 
@@ -753,67 +858,87 @@ export function FeeDetailPage({ id, tenant }: { id: string; tenant: AuthTenant }
   const open = isOpen(fee.status)
   const busy = delivering || voiding
   return (
-    <section className="stack narrow">
-      <div className="page-head screen-only">
-        <div>
-          <p className="eyebrow">{fee.invoiceNumber}</p>
-          <h1>{fee.clientName ?? fee.billTo?.snapshot?.name ?? fee.clientId ?? '—'}</h1>
-          <p className="muted">作った日 {fee.createdAt?.slice(0, 10) ?? '—'} · 支払い期限 {fee.dueDate.slice(0, 10)}</p>
-        </div>
-        <div className="actions tight">
-          <button className="secondary" onClick={() => navigate('')}>一覧へ</button>
-          <button className="secondary" onClick={() => navigate('new')}>次のキャンセル料を作る</button>
-          {open ? (
-            <button className="danger" disabled={busy} onClick={() => void cancelFee()}>
-              {voiding ? '取り消しています…' : '取り消す'}
-            </button>
-          ) : null}
-        </div>
+    <section className="mx-auto grid max-w-[760px] gap-4">
+      <PageHeader
+        className="screen-only"
+        eyebrow={fee.invoiceNumber}
+        title={fee.clientName ?? fee.billTo?.snapshot?.name ?? fee.clientId ?? '—'}
+        description={`作った日 ${fee.createdAt?.slice(0, 10) ?? '—'} · 支払い期限 ${fee.dueDate.slice(0, 10)}`}
+        actions={(
+          <>
+            <Button variant="outline" onClick={() => navigate('')}>一覧へ</Button>
+            <Button variant="outline" onClick={() => navigate('new')}>次のキャンセル料を作る</Button>
+            {open ? (
+              <ConfirmButton
+                label="取り消す"
+                busyLabel="取り消しています…"
+                busy={voiding}
+                disabled={busy}
+                title="請求を取り消します"
+                description="この請求を取り消します。取り消した請求は、元に戻せません。支払いリンクも使えなくなります。よろしいですか？"
+                confirmLabel="取り消す"
+                onConfirm={() => void cancelFee()}
+              />
+            ) : null}
+          </>
+        )}
+      />
+
+      <div className="screen-only">
+        <Metrics>
+          <Metric label="請求額" value={yen(fee.totalAmount, fee.currency)} />
+          <Metric label="状態" value={statusLabel(status)} tone={status === 'Paid' ? 'success' : status === 'Void' ? undefined : 'warning'} />
+          <Metric label="メール" value={deliveryStatusLabel(fee.emailDeliveryStatus)} />
+          <Metric label="SMS" value={deliveryStatusLabel(fee.smsDeliveryStatus)} />
+        </Metrics>
       </div>
 
-      <div className="metrics screen-only">
-        <Metric label="請求額" value={yen(fee.totalAmount, fee.currency)} />
-        <Metric label="状態" value={statusLabel(status)} tone={status === 'Paid' ? 'success' : status === 'Void' ? undefined : 'warning'} />
-        <Metric label="メール" value={deliveryStatusLabel(fee.emailDeliveryStatus)} />
-        <Metric label="SMS" value={deliveryStatusLabel(fee.smsDeliveryStatus)} />
-      </div>
-
-      {notice ? <div className={`alert ${notice.tone} screen-only`} role="status">{notice.text}</div> : null}
+      {notice ? (
+        <Alert variant={notice.tone === 'success' ? 'success' : 'destructive'} className="screen-only" role="status">
+          <AlertDescription>{notice.text}</AlertDescription>
+        </Alert>
+      ) : null}
       {pendingOperation && !delivering ? (
-        <div className="alert warning screen-only">前回の送信の結果を確認できていません。「リンクを作って送り直す」で同じ送信をもう一度確認します（二重には送られません）。</div>
+        <Alert variant="warning" className="screen-only">
+          <AlertDescription>前回の送信の結果を確認できていません。「リンクを作って送り直す」で同じ送信をもう一度確認します（二重には送られません）。</AlertDescription>
+        </Alert>
       ) : null}
       {deliveryFailures(fee).map(failure => (
-        <div key={failure.channel} className="alert danger screen-only">
-          <strong>{failure.label}を送れませんでした</strong>
-          <p>{failure.reason} 直したあと、この画面の「リンクを作って送り直す」で送り直せます。</p>
-        </div>
+        <Alert key={failure.channel} variant="destructive" className="screen-only">
+          <AlertTitle>{failure.label}を送れませんでした</AlertTitle>
+          <AlertDescription><p>{failure.reason} 直したあと、この画面の「リンクを作って送り直す」で送り直せます。</p></AlertDescription>
+        </Alert>
       ))}
 
-      <div className="panel screen-only">
-        <div className="panel-head">
-          <h2>支払いと知らせ</h2>
-          <div className="actions tight">
+      <Panel className="screen-only">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <PanelTitle>支払いと知らせ</PanelTitle>
+          <div className="flex flex-wrap gap-2">
             {fee.paymentLinkUrl ? (
               <>
-                <a className="button secondary" href={fee.paymentLinkUrl} target="_blank" rel="noreferrer">支払いページ</a>
-                <button className="secondary" onClick={() => void copyLink(fee.paymentLinkUrl!)}>URLをコピー</button>
+                <Button variant="outline" asChild>
+                  <a href={fee.paymentLinkUrl} target="_blank" rel="noreferrer">支払いページ</a>
+                </Button>
+                <Button variant="outline" onClick={() => void copyLink(fee.paymentLinkUrl!)}>URLをコピー</Button>
               </>
             ) : null}
-            <button className="secondary" onClick={() => window.print()}>PDF</button>
+            <Button variant="outline" onClick={() => window.print()}>PDF</Button>
             {open ? (
-              <button disabled={busy} onClick={() => void deliver()}>
+              <Button disabled={busy} onClick={() => void deliver()}>
                 {delivering ? '処理中…' : 'リンクを作って送り直す'}
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>
-        <dl className="details">
-          <dt>支払いリンク</dt><dd>{fee.paymentLinkStatus ?? (fee.paymentLinkUrl ? 'Ready' : 'まだ')}</dd>
-          <dt>送り先のメール</dt><dd>{recipientEmail(fee) ?? '—'}</dd>
-          <dt>送り先の電話</dt><dd>{recipientPhone(fee) ?? '—'}</dd>
-          <dt>入金の日時</dt><dd>{fee.paidAt ? new Date(fee.paidAt).toLocaleString('ja-JP') : '—'}</dd>
-        </dl>
-      </div>
+        <Details
+          items={[
+            ['支払いリンク', fee.paymentLinkStatus ?? (fee.paymentLinkUrl ? 'Ready' : 'まだ')],
+            ['送り先のメール', recipientEmail(fee) ?? '—'],
+            ['送り先の電話', recipientPhone(fee) ?? '—'],
+            ['入金の日時', fee.paidAt ? new Date(fee.paidAt).toLocaleString('ja-JP') : '—'],
+          ]}
+        />
+      </Panel>
 
       {open ? (
         <FeeUpdatePanel
@@ -825,11 +950,11 @@ export function FeeDetailPage({ id, tenant }: { id: string; tenant: AuthTenant }
         />
       ) : null}
 
-      <div className="panel screen-only">
-        <h2>請求の明細</h2>
+      <Panel className="screen-only">
+        <PanelTitle>請求の明細</PanelTitle>
         <LineItems fee={fee} />
-        {fee.notes ? <pre className="notes">{fee.notes}</pre> : null}
-      </div>
+        {fee.notes ? <pre className="rounded-md bg-background p-3 font-sans text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{fee.notes}</pre> : null}
+      </Panel>
 
       <PrintableInvoice fee={fee} issuer={fee.issuerName ?? tenant.name} />
     </section>
@@ -838,19 +963,26 @@ export function FeeDetailPage({ id, tenant }: { id: string; tenant: AuthTenant }
 
 function LineItems({ fee }: { fee: FeeInvoice }) {
   return (
-    <table className="table plain-rows">
-      <thead><tr><th>内容</th><th className="num">数量</th><th className="num">単価</th><th className="num">金額</th></tr></thead>
-      <tbody>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>内容</TableHead>
+          <TableHead className="text-right">数量</TableHead>
+          <TableHead className="text-right">単価</TableHead>
+          <TableHead className="text-right">金額</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody className="tabular-nums">
         {fee.lineItems.map((item, index) => (
-          <tr key={`${index}-${item.description}`}>
-            <td>{item.description}</td>
-            <td className="num">{item.quantity}</td>
-            <td className="num">{yen(item.unitPrice, fee.currency)}</td>
-            <td className="num">{yen(item.amount ?? item.unitPrice * item.quantity, fee.currency)}</td>
-          </tr>
+          <TableRow key={`${index}-${item.description}`} className="hover:bg-transparent">
+            <TableCell className="whitespace-normal">{item.description}</TableCell>
+            <TableCell className="text-right">{item.quantity}</TableCell>
+            <TableCell className="text-right">{yen(item.unitPrice, fee.currency)}</TableCell>
+            <TableCell className="text-right">{yen(item.amount ?? item.unitPrice * item.quantity, fee.currency)}</TableCell>
+          </TableRow>
         ))}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
   )
 }
 
@@ -884,12 +1016,20 @@ function FeeUpdatePanel({ fee, disabled, onUpdated, onNotice }: {
   }
 
   return (
-    <form className="panel form screen-only" onSubmit={save}>
-      <h2>請求内容を更新</h2>
-      <p className="muted">送信先のメールアドレスと備考だけを変更できます。状態の変更や送信は専用の操作で行います。</p>
-      <label>送信先メールアドレス<input type="email" value={email} disabled={disabled || saving} onChange={e => setEmail(e.target.value)} /></label>
-      <label>備考<textarea rows={4} value={notes} disabled={disabled || saving} onChange={e => setNotes(e.target.value)} /></label>
-      <div><button type="submit" disabled={disabled || saving}>{saving ? '変更中…' : '変更する'}</button></div>
+    <form className="screen-only" onSubmit={save}>
+      <Panel>
+        <div className="space-y-1">
+          <PanelTitle>請求内容を更新</PanelTitle>
+          <p className="text-sm text-muted-foreground">送信先のメールアドレスと備考だけを変更できます。状態の変更や送信は専用の操作で行います。</p>
+        </div>
+        <Field label="送信先メールアドレス" htmlFor="update-email">
+          <Input id="update-email" type="email" value={email} disabled={disabled || saving} onChange={e => setEmail(e.target.value)} />
+        </Field>
+        <Field label="備考" htmlFor="update-notes">
+          <Textarea id="update-notes" rows={4} value={notes} disabled={disabled || saving} onChange={e => setNotes(e.target.value)} />
+        </Field>
+        <div><Button type="submit" disabled={disabled || saving}>{saving ? '変更中…' : '変更する'}</Button></div>
+      </Panel>
     </form>
   )
 }
@@ -920,9 +1060,9 @@ function PrintableInvoice({ fee, issuer }: { fee: FeeInvoice; issuer: string }) 
         <dt>税額</dt><dd>{yen(fee.taxAmount ?? 0, fee.currency)}</dd>
         <dt>合計</dt><dd>{yen(fee.totalAmount, fee.currency)}</dd>
       </dl>
-      {visibleNotes ? <pre className="notes">{visibleNotes}</pre> : null}
+      {visibleNotes ? <pre>{visibleNotes}</pre> : null}
       {fee.paymentLinkUrl ? <p>お支払いページ: {fee.paymentLinkUrl}</p> : null}
-      <p className="muted">状態: {statusLabel(displayStatus(fee))}{fee.paidAt ? `（入金 ${fee.paidAt.slice(0, 10)}）` : ''}</p>
+      <p>状態: {statusLabel(displayStatus(fee))}{fee.paidAt ? `（入金 ${fee.paidAt.slice(0, 10)}）` : ''}</p>
     </div>
   )
 }

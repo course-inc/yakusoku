@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Command, CommandItem, CommandList } from '@/components/ui/command'
+import { Input } from '@/components/ui/input'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { ApiError } from '../api'
 import { customerDistinguisher, customerSearchPath, searchCustomers, type Customer } from './customers'
 
@@ -54,7 +58,8 @@ function useCustomerSearch(query: string) {
  * by the name and number taken over the phone. A lone match is never picked
  * automatically — two people share a name often enough.
  */
-export function CustomerPicker({ name, customer, disabled, onNameChange, onSelect }: {
+export function CustomerPicker({ id, name, customer, disabled, onNameChange, onSelect }: {
+  id?: string
   name: string
   customer: Customer | null
   disabled?: boolean
@@ -65,69 +70,74 @@ export function CustomerPicker({ name, customer, disabled, onNameChange, onSelec
   const [open, setOpen] = useState(false)
   const search = useCustomerSearch(open && !customer ? name : '')
   const trimmed = name.trim()
+  const anchor = useRef<HTMLInputElement>(null)
+  const showing = open && !customer && trimmed.length > 0
 
   return (
-    <div
-      className="customer-picker"
-      onBlur={event => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false)
-      }}
-      onKeyDown={event => {
-        if (event.key === 'Escape' && open) {
-          event.stopPropagation()
-          setOpen(false)
-        }
-      }}
-    >
-      <input
-        required
-        value={name}
-        disabled={disabled}
-        aria-autocomplete="list"
-        aria-expanded={open && !customer && trimmed.length > 0}
-        placeholder="名前・電話番号・メールで顧客台帳を検索"
-        onChange={event => {
-          onNameChange(event.target.value)
-          setOpen(true)
-          // The link was for the name that was there; an edited name is someone else.
-          if (customer) onSelect(null)
-        }}
-        onFocus={() => { if (trimmed) setOpen(true) }}
-      />
+    <div className="grid gap-1.5">
+      <Popover open={showing} onOpenChange={setOpen}>
+        <PopoverAnchor asChild>
+          <Input
+            ref={anchor}
+            id={id}
+            required
+            value={name}
+            disabled={disabled}
+            aria-autocomplete="list"
+            aria-expanded={showing}
+            placeholder="名前・電話番号・メールで顧客台帳を検索"
+            onChange={event => {
+              onNameChange(event.target.value)
+              setOpen(true)
+              // The link was for the name that was there; an edited name is someone else.
+              if (customer) onSelect(null)
+            }}
+            onFocus={() => { if (trimmed) setOpen(true) }}
+          />
+        </PopoverAnchor>
+        <PopoverContent
+          align="start"
+          className="w-(--radix-popover-trigger-width) min-w-64 p-0"
+          // Typing stays in the name box; the list only offers.
+          onOpenAutoFocus={event => event.preventDefault()}
+          onInteractOutside={event => {
+            if (anchor.current?.contains(event.target as Node)) event.preventDefault()
+          }}
+        >
+          <Command shouldFilter={false}>
+            <CommandList>
+              {search.searching ? <p className="px-3 py-2 text-xs text-muted-foreground">検索しています…</p> : null}
+              {search.error ? <p className="px-3 py-2 text-xs text-muted-foreground">{search.error}</p> : null}
+              {search.candidates.map(candidate => {
+                const detail = customerDistinguisher(candidate)
+                return (
+                  <CommandItem
+                    key={candidate.id}
+                    value={candidate.id}
+                    disabled={disabled}
+                    className="grid gap-0.5"
+                    onSelect={() => {
+                      setOpen(false)
+                      onSelect(candidate)
+                    }}
+                  >
+                    <span>{candidate.name}</span>
+                    {detail ? <small className="text-muted-foreground">{detail}</small> : null}
+                  </CommandItem>
+                )
+              })}
+              {!search.searching && !search.error && search.completedQuery === trimmed && search.candidates.length === 0 ? (
+                <p className="px-3 py-2 text-xs text-muted-foreground">顧客台帳に候補はありません。このまま入力して請求できます。</p>
+              ) : null}
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
       {customer ? (
-        <p className="customer-picker-linked">
+        <p className="flex flex-wrap items-center gap-1.5 text-sm text-primary">
           <span>顧客台帳の {customer.name}{customerDistinguisher(customer) ? `（${customerDistinguisher(customer)}）` : ''} を選んでいます</span>
-          <button type="button" className="link" disabled={disabled} onClick={() => { onSelect(null); setOpen(true) }}>選び直す</button>
+          <Button type="button" variant="link" size="sm" className="h-auto p-0" disabled={disabled} onClick={() => { onSelect(null); setOpen(true) }}>選び直す</Button>
         </p>
-      ) : null}
-      {open && !customer && trimmed.length > 0 ? (
-        <div className="customer-picker-candidates" role="listbox">
-          {search.searching ? <p className="hint">検索しています…</p> : null}
-          {search.error ? <p className="hint">{search.error}</p> : null}
-          {search.candidates.map(candidate => {
-            const detail = customerDistinguisher(candidate)
-            return (
-              <button
-                type="button"
-                role="option"
-                aria-selected={false}
-                className="customer-picker-candidate"
-                key={candidate.id}
-                disabled={disabled}
-                onClick={() => {
-                  setOpen(false)
-                  onSelect(candidate)
-                }}
-              >
-                <span>{candidate.name}</span>
-                {detail ? <small>{detail}</small> : null}
-              </button>
-            )
-          })}
-          {!search.searching && !search.error && search.completedQuery === trimmed && search.candidates.length === 0 ? (
-            <p className="hint">顧客台帳に候補はありません。このまま入力して請求できます。</p>
-          ) : null}
-        </div>
       ) : null}
     </div>
   )

@@ -1,4 +1,10 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Separator } from '@/components/ui/separator'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Centered, ErrorText, Field } from '@/components/page'
 import { configureApi } from './api'
 import {
   isDevelopmentAuth,
@@ -140,11 +146,11 @@ export function App() {
   if (auth.status === 'error') {
     return (
       <Centered>
-        <h1>開けませんでした</h1>
-        <p className="error">{auth.message}</p>
-        <div className="actions">
-          <button onClick={() => void enter()}>再読み込み</button>
-          <button className="secondary" onClick={signOut}>ログアウト</button>
+        <h1 className="text-xl font-bold">開けませんでした</h1>
+        <ErrorText>{auth.message}</ErrorText>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => void enter()}>再読み込み</Button>
+          <Button variant="outline" onClick={signOut}>ログアウト</Button>
         </div>
       </Centered>
     )
@@ -163,11 +169,11 @@ export function App() {
   }
 
   return (
-    <div className="shell">
-      <header className="topbar">
+    <div className="min-h-screen">
+      <header className="screen-only flex flex-wrap items-center gap-3 border-b bg-card px-4 py-2.5">
         <a
           href="/"
-          className="brand"
+          className="font-bold text-foreground no-underline"
           onClick={event => {
             event.preventDefault()
             navigate('')
@@ -175,16 +181,16 @@ export function App() {
         >
           キャンセル料
         </a>
-        <span className="tenant">{auth.tenant.name}</span>
-        {isDemo() || isLiveDemo() ? <span className="status">デモ</span> : null}
-        <span className="spacer" />
+        <span className="text-muted-foreground">{auth.tenant.name}</span>
+        {isDemo() || isLiveDemo() ? <Badge variant="outline">デモ</Badge> : null}
+        <span className="flex-1" />
         {auth.profile.tenants.length > 1 ? (
-          <button className="link" onClick={() => setAuth({ status: 'selecting', profile: auth.profile })}>
+          <Button variant="ghost" size="sm" onClick={() => setAuth({ status: 'selecting', profile: auth.profile })}>
             テナント切替
-          </button>
+          </Button>
         ) : null}
-        <span className="user">{auth.profile.user.name}</span>
-        <button className="link" onClick={signOut}>{isDemo() || isLiveDemo() ? 'デモを終わる' : 'ログアウト'}</button>
+        <span className="text-sm text-muted-foreground">{auth.profile.user.name}</span>
+        <Button variant="ghost" size="sm" onClick={signOut}>{isDemo() || isLiveDemo() ? 'デモを終わる' : 'ログアウト'}</Button>
       </header>
       {isDemo() ? (
         <DemoBanner
@@ -198,7 +204,7 @@ export function App() {
       ) : isLiveDemo() ? (
         <LiveDemoBanner onExit={signOut} />
       ) : null}
-      <main className="content" key={`${auth.tenant.id}:${demoEpoch}`}>
+      <main className="mx-auto max-w-[960px] px-4 py-6 print:max-w-none print:p-0" key={`${auth.tenant.id}:${demoEpoch}`}>
         {route === 'new' ? <NewFeePage tenant={auth.tenant} />
           : route === 'payment-page' ? <LogoPage tenantName={auth.tenant.name} />
           : route === 'results' ? <MonthlyResultsPage />
@@ -210,10 +216,6 @@ export function App() {
       </main>
     </div>
   )
-}
-
-function Centered({ children }: { children: React.ReactNode }) {
-  return <main className="centered"><section className="card">{children}</section></main>
 }
 
 function LoginScreen({ message, onSignedIn, onDemo }: {
@@ -242,33 +244,34 @@ function LoginScreen({ message, onSignedIn, onDemo }: {
   if (isDevelopmentAuth()) {
     return (
       <Centered>
-        <h1>開発モード</h1>
-        <p>VITE_AUTH_MODE=development です。固定 bearer で API に接続します。</p>
-        <button onClick={() => void onSignedIn()}>続ける</button>
+        <h1 className="text-xl font-bold">開発モード</h1>
+        <p className="text-sm">VITE_AUTH_MODE=development です。固定 bearer で API に接続します。</p>
+        <Button onClick={() => void onSignedIn()}>続ける</Button>
       </Centered>
     )
   }
 
   return (
     <Centered>
-      <h1>ログイン</h1>
-      <p className="muted">TACHYON のアカウントでログインします。</p>
-      {message ? <p className="notice">{message}</p> : null}
-      <form onSubmit={submit} className="form">
-        <label>
-          メールアドレス
-          <input type="email" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required />
-        </label>
-        <label>
-          パスワード
-          <input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
-        </label>
-        {error ? <p className="error">{error}</p> : null}
-        <button type="submit" disabled={busy}>{busy ? 'ログイン中…' : 'ログイン'}</button>
+      <div className="space-y-1">
+        <h1 className="text-xl font-bold">ログイン</h1>
+        <p className="text-sm text-muted-foreground">TACHYON のアカウントでログインします。</p>
+      </div>
+      {message ? <Alert variant="success"><AlertDescription>{message}</AlertDescription></Alert> : null}
+      <form onSubmit={submit} className="grid gap-4">
+        <Field label="メールアドレス" htmlFor="login-email">
+          <Input id="login-email" type="email" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required />
+        </Field>
+        <Field label="パスワード" htmlFor="login-password">
+          <Input id="login-password" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
+        </Field>
+        {error ? <ErrorText>{error}</ErrorText> : null}
+        <Button type="submit" disabled={busy}>{busy ? 'ログイン中…' : 'ログイン'}</Button>
       </form>
-      <div className="demo-entry">
-        <p className="muted">アカウントがなくても、デモ用のゴルフ場で一連の流れを試せます。お金は動きません。</p>
-        <button className="secondary wide" onClick={onDemo}>ログインせずにデモを見る</button>
+      <Separator />
+      <div className="grid gap-2">
+        <p className="text-sm text-muted-foreground">アカウントがなくても、デモ用のゴルフ場で一連の流れを試せます。お金は動きません。</p>
+        <Button variant="outline" className="w-full" onClick={onDemo}>ログインせずにデモを見る</Button>
       </div>
     </Centered>
   )
@@ -281,22 +284,22 @@ function TenantPicker({ profile, onPick, onSignOut }: {
 }) {
   return (
     <Centered>
-      <h1>テナントを選択</h1>
+      <h1 className="text-xl font-bold">テナントを選択</h1>
       {profile.tenants.length === 0 ? (
-        <p className="error">利用できるテナントがありません。TACHYON でテナントへの参加を確認してください。</p>
+        <ErrorText>利用できるテナントがありません。TACHYON でテナントへの参加を確認してください。</ErrorText>
       ) : (
-        <ul className="tenant-list">
+        <ul className="grid gap-2">
           {profile.tenants.map(tenant => (
             <li key={tenant.id}>
-              <button className="secondary wide" onClick={() => onPick(tenant)}>
+              <Button variant="outline" className="w-full justify-between" onClick={() => onPick(tenant)}>
                 {tenant.name}
-                {tenant.id === profile.defaultTenantId ? <span className="badge">既定</span> : null}
-              </button>
+                {tenant.id === profile.defaultTenantId ? <Badge variant="secondary">既定</Badge> : null}
+              </Button>
             </li>
           ))}
         </ul>
       )}
-      <button className="link" onClick={onSignOut}>ログアウト</button>
+      <Button variant="link" className="justify-self-start px-0" onClick={onSignOut}>ログアウト</Button>
     </Centered>
   )
 }

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { Button } from '@/components/ui/button'
+import { ErrorText, Hint, LoadError, PageHeader, Panel, SuccessText } from '@/components/page'
 import { ApiError } from '../api'
 import { navigate } from '../navigate'
 import {
@@ -34,21 +36,19 @@ export function LogoPage({ tenantName }: { tenantName: string }) {
   }, [reload])
 
   return (
-    <section className="stack narrow">
-      <div className="page-head">
-        <div>
-          <h1>支払いページのロゴ</h1>
-          <p className="muted">キャンセル料の支払いページの右上に出す、施設のロゴです。お客様がどこからの請求かをひと目でわかるようにします。</p>
-        </div>
-        <button className="secondary" onClick={() => navigate('')}>キャンセル料に戻る</button>
-      </div>
-      <div className="panel">
+    <section className="mx-auto grid max-w-[760px] gap-4">
+      <PageHeader
+        title="支払いページのロゴ"
+        description="キャンセル料の支払いページの右上に出す、施設のロゴです。お客様がどこからの請求かをひと目でわかるようにします。"
+        actions={<Button variant="outline" onClick={() => navigate('')}>キャンセル料に戻る</Button>}
+      />
+      <Panel>
         {loadError ? (
-          <div className="error">{loadError} <button className="link" onClick={() => setReload(n => n + 1)}>もう一度</button></div>
+          <LoadError message={loadError} onRetry={() => setReload(n => n + 1)} />
         ) : profile ? (
           <LogoEditor key={profile.updatedAt ?? 'none'} profile={profile} tenantName={tenantName} onSaved={setProfile} />
         ) : <p>読み込んでいます…</p>}
-      </div>
+      </Panel>
     </section>
   )
 }
@@ -96,20 +96,20 @@ function LogoEditor({ profile, tenantName, onSaved }: {
   }
 
   return (
-    <div className="stack">
-      <div className="logo-preview" aria-live="polite">
-        {draft ? <img src={logoDataUrl(draft)} alt="登録するロゴ" /> : <span className="muted">ロゴはまだ登録されていません。</span>}
+    <div className="grid gap-4">
+      <div className="grid min-h-[120px] place-items-center rounded-lg border border-dashed bg-background p-4" aria-live="polite">
+        {draft ? <img className="max-h-24 max-w-full object-contain" src={logoDataUrl(draft)} alt="登録するロゴ" /> : <span className="text-sm text-muted-foreground">ロゴはまだ登録されていません。</span>}
       </div>
-      <p className="hint">PNG・JPEG・WebP の画像で、512KB までです。保存すると、これから開かれる支払いページに出ます。</p>
-      {error ? <p className="error">{error}</p> : null}
-      {done ? <p className="notice">{done}</p> : null}
+      <Hint>PNG・JPEG・WebP の画像で、512KB までです。保存すると、これから開かれる支払いページに出ます。</Hint>
+      {error ? <ErrorText>{error}</ErrorText> : null}
+      {done ? <SuccessText>{done}</SuccessText> : null}
       <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => void pick(event)} />
-      <div className="actions tight">
-        <button className="secondary" disabled={saving} onClick={() => input.current?.click()}>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={saving} onClick={() => input.current?.click()}>
           {draft ? '別の画像にする' : '画像を選ぶ'}
-        </button>
-        {draft ? <button className="secondary" disabled={saving} onClick={() => { setDraft(null); setDone(null) }}>ロゴを外す</button> : null}
-        <button disabled={saving || !changed} onClick={() => void save()}>{saving ? '保存しています…' : '保存する'}</button>
+        </Button>
+        {draft ? <Button variant="outline" disabled={saving} onClick={() => { setDraft(null); setDone(null) }}>ロゴを外す</Button> : null}
+        <Button disabled={saving || !changed} onClick={() => void save()}>{saving ? '保存しています…' : '保存する'}</Button>
       </div>
     </div>
   )
