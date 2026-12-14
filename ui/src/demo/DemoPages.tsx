@@ -84,7 +84,11 @@ export function DemoOutboxPage() {
           <PanelTitle>請求ごとの案内</PanelTitle>
           <div className="flex items-center gap-2 text-sm">
             <span id="outbox-filter">表示</span>
-            <Select value={filter} onValueChange={value => setFilter(value as typeof filter)}>
+            <Select
+              items={[{ label: 'すべて', value: 'all' }, { label: 'SMS', value: 'sms' }, { label: 'メール', value: 'email' }]}
+              value={filter}
+              onValueChange={value => setFilter(value as typeof filter)}
+            >
               <SelectTrigger size="sm" aria-labelledby="outbox-filter" className="min-w-28"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">すべて</SelectItem>

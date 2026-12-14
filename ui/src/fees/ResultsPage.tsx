@@ -178,7 +178,11 @@ function DigestForm({ settings, onSaved }: { settings: DigestSettings; onSaved: 
         </Label>
       </div>
       <Field label="送る曜日" htmlFor="digest-weekday" hint="日本時間の朝9時ごろに送ります。">
-        <Select value={String(weekday)} onValueChange={value => { setWeekday(Number(value)); setDone(null) }}>
+        <Select
+          items={WEEKDAYS.map(day => ({ label: day.label, value: String(day.value) }))}
+          value={String(weekday)}
+          onValueChange={value => { setWeekday(Number(value)); setDone(null) }}
+        >
           <SelectTrigger id="digest-weekday" className="w-full sm:w-60"><SelectValue /></SelectTrigger>
           <SelectContent>
             {WEEKDAYS.map(day => <SelectItem key={day.value} value={String(day.value)}>{day.label}</SelectItem>)}

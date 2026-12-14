@@ -162,7 +162,11 @@ export function FeeListPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm">
           <Label htmlFor="fee-status-filter">状態</Label>
-          <Select value={status} onValueChange={value => setStatus(value as typeof status)}>
+          <Select
+            items={[{ label: 'すべて', value: 'all' }, ...FEE_STATUSES.map(value => ({ label: statusLabel(value), value }))]}
+            value={status}
+            onValueChange={value => setStatus(value as typeof status)}
+          >
             <SelectTrigger id="fee-status-filter" className="min-w-36 bg-card"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">すべて</SelectItem>
@@ -640,7 +644,11 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
                   htmlFor="fee-sms-template"
                   hint="文面は一覧の「文面の雛形」で増やしたり直したりできます。SMS を送る権限がないアカウントでは、決まった文面で送られます。"
                 >
-                  <Select value={smsTemplate.id} onValueChange={setSmsTemplateId}>
+                  <Select
+                    items={templates.sms.map(template => ({ label: template.name, value: template.id }))}
+                    value={smsTemplate.id}
+                    onValueChange={value => setSmsTemplateId(value)}
+                  >
                     <SelectTrigger id="fee-sms-template" className="w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {templates.sms.map(template => <SelectItem key={template.id} value={template.id}>{template.name}</SelectItem>)}
@@ -654,8 +662,9 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
               <>
                 <Field label="メールの文面" htmlFor="fee-email-template" hint="文面は一覧の「文面の雛形」で増やしたり直したりできます。">
                   <Select
+                    items={[{ label: '標準のメール', value: STANDARD_EMAIL }, ...templates.email.map(template => ({ label: template.name, value: template.id }))]}
                     value={emailTemplate?.id ?? STANDARD_EMAIL}
-                    onValueChange={value => setEmailTemplateId(value === STANDARD_EMAIL ? '' : value)}
+                    onValueChange={value => setEmailTemplateId(!value || value === STANDARD_EMAIL ? '' : value)}
                   >
                     <SelectTrigger id="fee-email-template" className="w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -690,7 +699,6 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
           <DialogContent
             showCloseButton={!submitting}
             className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-[560px]"
-            onEscapeKeyDown={event => { if (submitting) event.preventDefault() }}
           >
             <DialogHeader>
               <DialogTitle>この内容で送ります</DialogTitle>
@@ -916,8 +924,8 @@ export function FeeDetailPage({ id, tenant }: { id: string; tenant: AuthTenant }
           <div className="flex flex-wrap gap-2">
             {fee.paymentLinkUrl ? (
               <>
-                <Button variant="outline" asChild>
-                  <a href={fee.paymentLinkUrl} target="_blank" rel="noreferrer">支払いページ</a>
+                <Button variant="outline" nativeButton={false} render={<a href={fee.paymentLinkUrl} target="_blank" rel="noreferrer" />}>
+                  支払いページ
                 </Button>
                 <Button variant="outline" onClick={() => void copyLink(fee.paymentLinkUrl!)}>URLをコピー</Button>
               </>

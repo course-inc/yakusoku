@@ -193,10 +193,11 @@ export function ConfirmButton({ label, busyLabel, busy, disabled, title, descrip
 }) {
   return (
     <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button variant="outline" className="border-destructive text-destructive hover:bg-destructive-muted hover:text-destructive" disabled={disabled}>
-          {busy && busyLabel ? busyLabel : label}
-        </Button>
+      <AlertDialogTrigger
+        disabled={disabled}
+        render={<Button variant="outline" className="border-destructive text-destructive hover:bg-destructive-muted hover:text-destructive" />}
+      >
+        {busy && busyLabel ? busyLabel : label}
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>

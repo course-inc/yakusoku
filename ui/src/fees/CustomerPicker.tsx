@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Command, CommandItem, CommandList } from '@/components/ui/command'
-import { Input } from '@/components/ui/input'
-import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox'
 import { ApiError } from '../api'
 import { customerDistinguisher, customerSearchPath, searchCustomers, type Customer } from './customers'
 
@@ -70,69 +68,64 @@ export function CustomerPicker({ id, name, customer, disabled, onNameChange, onS
   const [open, setOpen] = useState(false)
   const search = useCustomerSearch(open && !customer ? name : '')
   const trimmed = name.trim()
-  const anchor = useRef<HTMLInputElement>(null)
   const showing = open && !customer && trimmed.length > 0
 
   return (
     <div className="grid gap-1.5">
-      <Popover open={showing} onOpenChange={setOpen}>
-        <PopoverAnchor asChild>
-          <Input
-            ref={anchor}
-            id={id}
-            required
-            value={name}
-            disabled={disabled}
-            aria-autocomplete="list"
-            aria-expanded={showing}
-            placeholder="名前・電話番号・メールで顧客台帳を検索"
-            onChange={event => {
-              onNameChange(event.target.value)
-              setOpen(true)
-              // The link was for the name that was there; an edited name is someone else.
-              if (customer) onSelect(null)
+      <Combobox<Customer>
+        items={search.candidates}
+        // The ledger search filters; the list shows what it answered.
+        filter={null}
+        value={customer}
+        inputValue={name}
+        disabled={disabled}
+        open={showing}
+        itemToStringLabel={item => item.name}
+        isItemEqualToValue={(item, value) => item.id === value.id}
+        onOpenChange={next => setOpen(next)}
+        onInputValueChange={(text, details) => {
+          // Only typing changes the name. Base UI also resets the text to the
+          // selection on blur (a synthetic event): the typed name must survive that.
+          if (details.event?.type !== 'input') return
+          onNameChange(text)
+          setOpen(true)
+          // The link was for the name that was there; an edited name is someone else.
+          if (customer) onSelect(null)
+        }}
+        onValueChange={picked => {
+          setOpen(false)
+          // A lone match is never picked for the user: only a press or Enter lands here.
+          if (picked) onSelect(picked)
+        }}
+      >
+        <ComboboxInput
+          id={id}
+          required
+          disabled={disabled}
+          showTrigger={false}
+          className="w-full"
+          placeholder="名前・電話番号・メールで顧客台帳を検索"
+          onFocus={() => { if (trimmed) setOpen(true) }}
+        />
+        <ComboboxContent>
+          {search.searching ? <p className="px-3 py-2 text-xs text-muted-foreground">検索しています…</p> : null}
+          {search.error ? <p className="px-3 py-2 text-xs text-muted-foreground">{search.error}</p> : null}
+          <ComboboxList>
+            {(candidate: Customer) => {
+              const detail = customerDistinguisher(candidate)
+              return (
+                <ComboboxItem key={candidate.id} value={candidate} className="grid gap-0.5 py-1.5">
+                  <span>{candidate.name}</span>
+                  {detail ? <small className="text-muted-foreground">{detail}</small> : null}
+                </ComboboxItem>
+              )
             }}
-            onFocus={() => { if (trimmed) setOpen(true) }}
-          />
-        </PopoverAnchor>
-        <PopoverContent
-          align="start"
-          className="w-(--radix-popover-trigger-width) min-w-64 p-0"
-          // Typing stays in the name box; the list only offers.
-          onOpenAutoFocus={event => event.preventDefault()}
-          onInteractOutside={event => {
-            if (anchor.current?.contains(event.target as Node)) event.preventDefault()
-          }}
-        >
-          <Command shouldFilter={false}>
-            <CommandList>
-              {search.searching ? <p className="px-3 py-2 text-xs text-muted-foreground">検索しています…</p> : null}
-              {search.error ? <p className="px-3 py-2 text-xs text-muted-foreground">{search.error}</p> : null}
-              {search.candidates.map(candidate => {
-                const detail = customerDistinguisher(candidate)
-                return (
-                  <CommandItem
-                    key={candidate.id}
-                    value={candidate.id}
-                    disabled={disabled}
-                    className="grid gap-0.5"
-                    onSelect={() => {
-                      setOpen(false)
-                      onSelect(candidate)
-                    }}
-                  >
-                    <span>{candidate.name}</span>
-                    {detail ? <small className="text-muted-foreground">{detail}</small> : null}
-                  </CommandItem>
-                )
-              })}
-              {!search.searching && !search.error && search.completedQuery === trimmed && search.candidates.length === 0 ? (
-                <p className="px-3 py-2 text-xs text-muted-foreground">顧客台帳に候補はありません。このまま入力して請求できます。</p>
-              ) : null}
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
+          </ComboboxList>
+          {!search.searching && !search.error && search.completedQuery === trimmed && search.candidates.length === 0 ? (
+            <p className="px-3 py-2 text-xs text-muted-foreground">顧客台帳に候補はありません。このまま入力して請求できます。</p>
+          ) : null}
+        </ComboboxContent>
+      </Combobox>
       {customer ? (
         <p className="flex flex-wrap items-center gap-1.5 text-sm text-primary">
           <span>顧客台帳の {customer.name}{customerDistinguisher(customer) ? `（${customerDistinguisher(customer)}）` : ''} を選んでいます</span>
