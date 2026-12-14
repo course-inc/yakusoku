@@ -49,6 +49,12 @@ spec:
         path: /healthz
         expectedStatus: 200
         expectedBody: ok
+      # Cloud App の外形監視（稼働状況タブ）が見る先。API は / に何も置いていないので
+      # /healthz を明示する。画面は既定の GET / のままでよい。
+      livenessProof:
+        path: /healthz
+        expectedStatus: 200
+        expectedBody: ok
       watchPaths:
         - Cargo.toml
         - Cargo.lock
