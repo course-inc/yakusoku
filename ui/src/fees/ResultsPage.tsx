@@ -1,4 +1,11 @@
 import { useEffect, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import { ErrorText, Field, Hint, LoadError, Metric, Metrics, PageHeader, Panel, Problems, SuccessText } from '@/components/page'
 import { ApiError } from '../api'
 import { navigate } from '../navigate'
 import { yen } from './models'
@@ -44,53 +51,51 @@ export function MonthlyResultsPage() {
   const total = summary ? totalOf(summary.months) : null
 
   return (
-    <section className="stack">
-      <div className="page-head">
-        <div>
-          <h1>月次実績</h1>
-          <p className="muted">請求を送った月ごとに、何件・いくら請求して、いくら回収できたかです。取り消した請求は数えません。</p>
-        </div>
-        <button className="secondary" onClick={() => navigate('')}>キャンセル料に戻る</button>
-      </div>
+    <section className="grid gap-4">
+      <PageHeader
+        title="月次実績"
+        description="請求を送った月ごとに、何件・いくら請求して、いくら回収できたかです。取り消した請求は数えません。"
+        actions={<Button variant="outline" onClick={() => navigate('')}>キャンセル料に戻る</Button>}
+      />
       {error ? (
-        <div className="error">{error} <button className="link" onClick={() => setReload(n => n + 1)}>もう一度</button></div>
+        <LoadError message={error} onRetry={() => setReload(n => n + 1)} />
       ) : !summary || !total ? (
         <p>読み込んでいます…</p>
       ) : (
         <>
-          <div className="metrics">
-            <div className="metric"><span>直近{SUMMARY_MONTHS}か月の請求</span><strong>{total.sentCount} 件 / {yen(total.billedAmount, summary.currency)}</strong></div>
-            <div className="metric metric-success"><span>回収ずみ</span><strong>{yen(total.collectedAmount, summary.currency)}</strong></div>
-            <div className={`metric${total.unpaidAmount > 0 ? ' metric-warning' : ''}`}><span>未回収</span><strong>{yen(total.unpaidAmount, summary.currency)}</strong></div>
-            <div className="metric"><span>回収率</span><strong>{rate(collectionRate(total))}</strong></div>
-          </div>
-          <div className="panel">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>送った月</th>
-                  <th className="num">請求した人数</th>
-                  <th className="num">請求額</th>
-                  <th className="num">回収ずみ</th>
-                  <th className="num">未回収</th>
-                  <th className="num">回収率</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Metrics>
+            <Metric label={`直近${SUMMARY_MONTHS}か月の請求`} value={`${total.sentCount} 件 / ${yen(total.billedAmount, summary.currency)}`} />
+            <Metric label="回収ずみ" value={yen(total.collectedAmount, summary.currency)} tone="success" />
+            <Metric label="未回収" value={yen(total.unpaidAmount, summary.currency)} tone={total.unpaidAmount > 0 ? 'warning' : undefined} />
+            <Metric label="回収率" value={rate(collectionRate(total))} />
+          </Metrics>
+          <Panel>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>送った月</TableHead>
+                  <TableHead className="text-right">請求した人数</TableHead>
+                  <TableHead className="text-right">請求額</TableHead>
+                  <TableHead className="text-right">回収ずみ</TableHead>
+                  <TableHead className="text-right">未回収</TableHead>
+                  <TableHead className="text-right">回収率</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="tabular-nums">
                 {summary.months.map(month => (
-                  <tr key={month.month}>
-                    <td>{monthLabel(month.month)}</td>
-                    <td className="num">{month.sentCount} 件</td>
-                    <td className="num">{yen(month.billedAmount, summary.currency)}</td>
-                    <td className="num">{month.paidCount} 件 / {yen(month.collectedAmount, summary.currency)}</td>
-                    <td className="num">{month.unpaidCount} 件 / {yen(month.unpaidAmount, summary.currency)}</td>
-                    <td className="num">{rate(collectionRate(month))}</td>
-                  </tr>
+                  <TableRow key={month.month}>
+                    <TableCell>{monthLabel(month.month)}</TableCell>
+                    <TableCell className="text-right">{month.sentCount} 件</TableCell>
+                    <TableCell className="text-right">{yen(month.billedAmount, summary.currency)}</TableCell>
+                    <TableCell className="text-right">{month.paidCount} 件 / {yen(month.collectedAmount, summary.currency)}</TableCell>
+                    <TableCell className="text-right">{month.unpaidCount} 件 / {yen(month.unpaidAmount, summary.currency)}</TableCell>
+                    <TableCell className="text-right">{rate(collectionRate(month))}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="hint">未回収は、送ったあとまだ支払われていない請求です（期限すぎを含みます）。</p>
+              </TableBody>
+            </Table>
+          </Panel>
+          <Hint>未回収は、送ったあとまだ支払われていない請求です（期限すぎを含みます）。</Hint>
         </>
       )}
     </section>
@@ -113,21 +118,19 @@ export function WeeklyEmailPage() {
   }, [reload])
 
   return (
-    <section className="stack narrow">
-      <div className="page-head">
-        <div>
-          <h1>週次メール</h1>
-          <p className="muted">決めた曜日に、まだ支払われていない請求と、直近7日に支払われた請求の一覧をメールで送ります。メールの送信は Field が行います。</p>
-        </div>
-        <button className="secondary" onClick={() => navigate('')}>キャンセル料に戻る</button>
-      </div>
-      <div className="panel">
+    <section className="mx-auto grid max-w-[760px] gap-4">
+      <PageHeader
+        title="週次メール"
+        description="決めた曜日に、まだ支払われていない請求と、直近7日に支払われた請求の一覧をメールで送ります。メールの送信は Field が行います。"
+        actions={<Button variant="outline" onClick={() => navigate('')}>キャンセル料に戻る</Button>}
+      />
+      <Panel>
         {loadError ? (
-          <div className="error">{loadError} <button className="link" onClick={() => setReload(n => n + 1)}>もう一度</button></div>
+          <LoadError message={loadError} onRetry={() => setReload(n => n + 1)} />
         ) : settings ? (
           <DigestForm settings={settings} onSaved={setSettings} />
         ) : <p>読み込んでいます…</p>}
-      </div>
+      </Panel>
     </section>
   )
 }
@@ -166,33 +169,40 @@ function DigestForm({ settings, onSaved }: { settings: DigestSettings; onSaved: 
   }
 
   return (
-    <div className="stack form">
-      <label className="check">
-        <input type="checkbox" checked={enabled} onChange={e => { setEnabled(e.target.checked); setDone(null) }} />
-        <span><strong>週次メールを送る</strong><br /><small>はじめは送らない設定です。</small></span>
-      </label>
-      <label>送る曜日
-        <select value={weekday} onChange={e => { setWeekday(Number(e.target.value)); setDone(null) }}>
-          {WEEKDAYS.map(day => <option key={day.value} value={day.value}>{day.label}</option>)}
-        </select>
-        <small className="hint">日本時間の朝9時ごろに送ります。</small>
-      </label>
-      <label>送り先のメールアドレス
-        <textarea
+    <div className="grid gap-4">
+      <div className="flex items-start gap-3">
+        <Checkbox id="digest-enabled" checked={enabled} onCheckedChange={value => { setEnabled(value === true); setDone(null) }} />
+        <Label htmlFor="digest-enabled" className="grid gap-1">
+          <strong>週次メールを送る</strong>
+          <span className="font-normal text-muted-foreground">はじめは送らない設定です。</span>
+        </Label>
+      </div>
+      <Field label="送る曜日" htmlFor="digest-weekday" hint="日本時間の朝9時ごろに送ります。">
+        <Select
+          items={WEEKDAYS.map(day => ({ label: day.label, value: String(day.value) }))}
+          value={String(weekday)}
+          onValueChange={value => { setWeekday(Number(value)); setDone(null) }}
+        >
+          <SelectTrigger id="digest-weekday" className="w-full sm:w-60"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {WEEKDAYS.map(day => <SelectItem key={day.value} value={String(day.value)}>{day.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label="送り先のメールアドレス" htmlFor="digest-recipients" hint={`1 行に 1 件、${DIGEST_MAX_RECIPIENTS} 件まで入れられます。`}>
+        <Textarea
+          id="digest-recipients"
           rows={4}
           placeholder={'front@example.com\nkeiri@example.com'}
           value={recipientsText}
           onChange={e => { setRecipientsText(e.target.value); setDone(null) }}
         />
-        <small className="hint">1 行に 1 件、{DIGEST_MAX_RECIPIENTS} 件まで入れられます。</small>
-      </label>
-      {touched && problems.length > 0 ? (
-        <ul className="alert danger">{problems.map(problem => <li key={problem}>{problem}</li>)}</ul>
-      ) : null}
-      {error ? <p className="error">{error}</p> : null}
-      {done ? <p className="notice">{done}</p> : null}
-      <div className="actions tight">
-        <button disabled={saving} onClick={() => void save()}>{saving ? '保存しています…' : '保存する'}</button>
+      </Field>
+      {touched && problems.length > 0 ? <Problems problems={problems} /> : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
+      {done ? <SuccessText>{done}</SuccessText> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={saving} onClick={() => void save()}>{saving ? '保存しています…' : '保存する'}</Button>
       </div>
     </div>
   )
