@@ -24,7 +24,7 @@ use crate::AppState;
 const MAX_PROXY_BODY_BYTES: usize = 1024 * 1024;
 /// Field attaches an extension's enabled flag per tenant. yakusoku lists every
 /// tenant regardless; Field itself refuses fee actions the member lacks.
-const PROFILE_EXTENSION_KEY: &str = "yakusoku";
+pub(crate) const PROFILE_EXTENSION_KEY: &str = "yakusoku";
 
 pub async fn proxy_field_api(
     State(state): State<AppState>,
