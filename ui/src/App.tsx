@@ -23,13 +23,13 @@ import { LogoPage } from './fees/LogoPage'
 import { FeeDetailPage, FeeListPage, NewFeePage } from './fees/pages'
 import { MonthlyResultsPage, WeeklyEmailPage } from './fees/ResultsPage'
 import { TemplatesPage } from './fees/TemplatesPage'
-import { currentRoute, migrateHashRoute, navigate, onRouteChange } from './navigate'
+import { currentRoute, migrateHashRoute, navigate, onRouteChange, routePath, setRouteTenant, urlTenantId } from './navigate'
 
 type AuthState =
   | { status: 'booting' }
   | { status: 'anonymous'; message?: string }
   | { status: 'error'; message: string }
-  | { status: 'selecting'; profile: Profile }
+  | { status: 'selecting'; profile: Profile; message?: string }
   | { status: 'ready'; profile: Profile; tenant: AuthTenant }
 
 let demoRequested = false
@@ -71,6 +71,22 @@ export function App() {
     }
     try {
       const profile = await loadProfile()
+      // A link names its tenant: open on it, or say this account is not in it.
+      const requested = urlTenantId()
+      if (requested) {
+        const named = profile.tenants.find(item => item.id === requested)
+        if (named) {
+          rememberTenantId(named.id)
+          setAuth({ status: 'ready', profile, tenant: named })
+        } else {
+          setAuth({
+            status: 'selecting',
+            profile,
+            message: `URL のテナント（${requested}）には、このアカウントでは入れません。入れるテナントから選んでください。`,
+          })
+        }
+        return
+      }
       const remembered = rememberedTenantId()
       const tenant = profile.tenants.find(item => item.id === remembered)
         ?? (profile.tenants.length === 1 ? profile.tenants[0] : undefined)
@@ -108,6 +124,9 @@ export function App() {
   const tenant = auth.status === 'ready' ? auth.tenant : null
   // Configure before children render so their first request carries the tenant.
   configureApi(tenant, expire)
+  // The URL names the tenant on screen. Signed out, it keeps the tenant it had,
+  // so signing in again returns to the same page.
+  if (tenant) setRouteTenant(tenant.id)
 
   // The demo's data changes in another tab when its payment page is paid:
   // show the new state on the screens that only read.
@@ -127,6 +146,7 @@ export function App() {
     if (isDemo()) {
       // Leaving the demo goes back to the real login, if this browser has one.
       exitDemo()
+      setRouteTenant(null)
       navigate('')
       void enter()
       return
@@ -134,6 +154,8 @@ export function App() {
     session.signOut()
     setLiveDemo(false)
     rememberTenantId(undefined)
+    setRouteTenant(null)
+    navigate('')
     setAuth({ status: 'anonymous' })
   }
 
@@ -159,8 +181,13 @@ export function App() {
     return (
       <TenantPicker
         profile={auth.profile}
+        message={auth.message}
         onPick={picked => {
           rememberTenantId(picked.id)
+          // Another tenant's page means nothing here: start on its list.
+          const from = urlTenantId()
+          setRouteTenant(picked.id)
+          if (from && from !== picked.id) navigate('')
           setAuth({ status: 'ready', profile: auth.profile, tenant: picked })
         }}
         onSignOut={signOut}
@@ -172,7 +199,7 @@ export function App() {
     <div className="min-h-screen">
       <header className="screen-only flex flex-wrap items-center gap-3 border-b bg-card px-4 py-2.5">
         <a
-          href="/"
+          href={routePath('')}
           className="font-bold text-foreground no-underline"
           onClick={event => {
             event.preventDefault()
@@ -277,14 +304,16 @@ function LoginScreen({ message, onSignedIn, onDemo }: {
   )
 }
 
-function TenantPicker({ profile, onPick, onSignOut }: {
+function TenantPicker({ profile, message, onPick, onSignOut }: {
   profile: Profile
+  message?: string
   onPick: (tenant: AuthTenant) => void
   onSignOut: () => void
 }) {
   return (
     <Centered>
       <h1 className="text-xl font-bold">テナントを選択</h1>
+      {message ? <Alert><AlertDescription>{message}</AlertDescription></Alert> : null}
       {profile.tenants.length === 0 ? (
         <ErrorText>利用できるテナントがありません。TACHYON でテナントへの参加を確認してください。</ErrorText>
       ) : (
