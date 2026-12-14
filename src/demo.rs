@@ -238,18 +238,34 @@ pub async fn start_demo_login(State(state): State<AppState>) -> Response<Body> {
 async fn demo_account_tenants(state: &AppState, access_token: &str) -> Option<Vec<String>> {
     let mut url = reqwest::Url::parse(&state.field_api_url).ok()?;
     url.set_path("/v1/erp/me");
-    let response = state
+    // The same request as the screen's own profile lookup (`field::get_me`).
+    url.query_pairs_mut()
+        .append_pair("extensionKey", crate::field::PROFILE_EXTENSION_KEY);
+    let response = match state
         .http
         .get(url)
         .bearer_auth(access_token)
         .header(header::ACCEPT, "application/json")
         .send()
         .await
-        .ok()?;
+    {
+        Ok(response) => response,
+        Err(error) => {
+            tracing::warn!(%error, "demo account profile request failed");
+            return None;
+        }
+    };
     if !response.status().is_success() {
+        tracing::warn!(status = %response.status(), "demo account profile returned an error");
         return None;
     }
-    let profile = response.json::<FieldTenants>().await.ok()?;
+    let profile = match response.json::<FieldTenants>().await {
+        Ok(profile) => profile,
+        Err(error) => {
+            tracing::warn!(%error, "demo account profile response was malformed");
+            return None;
+        }
+    };
     let mut ids: Vec<String> = profile
         .tenants
         .into_iter()
