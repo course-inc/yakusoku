@@ -1,9 +1,12 @@
-# Static Vite SPA only. Token verification and the Field proxy live in
-# yakusoku-api; this Worker only serves the built assets.
+# Static Vite SPA. Token verification and the Field proxy live in
+# yakusoku-api; the script only adds byte ranges to the guide videos.
 name = "yakusoku"
+main = "worker/index.ts"
 compatibility_date = "2026-07-20"
 
 [assets]
 directory = "dist"
+binding = "ASSETS"
+run_worker_first = ["/guide/*"]
 html_handling = "auto-trailing-slash"
 not_found_handling = "single-page-application"
