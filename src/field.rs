@@ -157,6 +157,11 @@ pub fn is_allowed_route(method: &Method, path: &str) -> bool {
     if path == "/v1/cancellation-fees/digest-settings" {
         return method == Method::GET || method == Method::PUT;
     }
+    // Sends that email now to the saved recipients, so a user can see it
+    // without waiting for the weekday. Field sends it and limits repeats.
+    if path == "/v1/cancellation-fees/digest-settings/send" {
+        return method == Method::POST;
+    }
     // The fee payment page shows the facility logo Field keeps on the
     // storefront profile; the logo screen reads it and saves it back whole.
     if path == "/v1/field/storefront-profile" {
@@ -356,6 +361,9 @@ mod tests {
         assert!(is_allowed_route(&Method::PUT, "/v1/cancellation-fees/digest-settings"));
         assert!(!is_allowed_route(&Method::PATCH, "/v1/cancellation-fees/digest-settings"));
         assert!(!is_allowed_route(&Method::DELETE, "/v1/cancellation-fees/digest-settings"));
+        assert!(is_allowed_route(&Method::POST, "/v1/cancellation-fees/digest-settings/send"));
+        assert!(!is_allowed_route(&Method::GET, "/v1/cancellation-fees/digest-settings/send"));
+        assert!(!is_allowed_route(&Method::POST, "/v1/cancellation-fees/digest-settings/other"));
         assert!(!is_allowed_route(&Method::PATCH, "/v1/cancellation-fees/templates"));
         assert!(!is_allowed_route(&Method::POST, "/v1/cancellation-fees/summary/send"));
         assert!(is_allowed_route(&Method::GET, "/v1/field/storefront-profile"));

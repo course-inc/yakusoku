@@ -126,7 +126,7 @@ export function TemplatesPage() {
                   >
                     <strong className="font-semibold">{template.name}</strong>
                     <span className="text-xs text-muted-foreground">
-                      {isBuiltin(template) ? '標準' : '保存ずみ'}
+                      {isBuiltin(template) ? '標準' : '保存済'}
                       {template.isDefault ? '・最初に選ばれる' : ''}
                     </span>
                   </button>

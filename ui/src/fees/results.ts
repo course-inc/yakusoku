@@ -9,6 +9,7 @@ import { fieldApiJson } from '../api'
  */
 export const SUMMARY_PATH = '/v1/cancellation-fees/summary'
 export const DIGEST_SETTINGS_PATH = '/v1/cancellation-fees/digest-settings'
+export const DIGEST_SEND_PATH = `${DIGEST_SETTINGS_PATH}/send`
 
 /** Field returns 1 to 36 months; the screen asks for a year. */
 export const SUMMARY_MONTHS = 12
@@ -66,6 +67,16 @@ export function saveDigestSettings(settings: DigestSettings) {
       weekday: settings.weekday,
     }),
   })
+}
+
+export type DigestSendResult = {
+  sent: string[]
+  failed: { recipient: string; errorCode: string }[]
+}
+
+/** Sends this week's email now to the saved recipients. Field refuses a repeat within a minute (429). */
+export function sendDigestNow() {
+  return fieldApiJson<DigestSendResult>(DIGEST_SEND_PATH, { method: 'POST', body: '{}' })
 }
 
 /** `2026-12` as `2026年12月`. */

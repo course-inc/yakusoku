@@ -39,7 +39,7 @@ export function DemoBanner({ onReset, onExit }: { onReset: () => void; onExit: (
       )}
     >
       <strong>デモです。</strong>
-      SMS・メールは実際には送らず「送ったSMS・メール」に残ります。支払いページではカードを使わずに入金ずみにできます。
+      SMS・メールは実際には送らず「送ったSMS・メール」に残ります。支払いページではカードを使わずに入金済にできます。
     </Banner>
   )
 }
@@ -121,7 +121,7 @@ function OutboxMessage({ message }: { message: DemoMessage }) {
           </strong>
           <span className="font-normal text-muted-foreground">
             {dateTime(message.sentAt)} ·{' '}
-            <a
+            {message.feeId ? <a
               className="text-primary underline-offset-4 hover:underline"
               href={routePath(`fees/${encodeURIComponent(message.feeId)}`)}
               onClick={event => {
@@ -130,7 +130,7 @@ function OutboxMessage({ message }: { message: DemoMessage }) {
               }}
             >
               {message.invoiceNumber}
-            </a>
+            </a> : message.invoiceNumber}
           </span>
         </div>
       )}
@@ -178,7 +178,7 @@ export function DemoPaymentPage({ id }: { id: string }) {
         {logo ? <img className="max-h-14 max-w-40 object-contain" src={logoDataUrl(logo)} alt={state.profile.displayName} /> : null}
       </div>
       <Alert variant="warning">
-        <AlertDescription>デモの支払いページです。カードは使わず、ボタンで入金ずみになります。</AlertDescription>
+        <AlertDescription>デモの支払いページです。カードは使わず、ボタンで入金済になります。</AlertDescription>
       </Alert>
       <Details
         className="py-2"

@@ -50,8 +50,8 @@ export const STATUS_LABELS: Record<FeeStatus, string> = {
   Draft: '下書き',
   Sent: '送りました',
   SendFailed: '送れませんでした',
-  Paid: '入金ずみ',
-  Overdue: '期限すぎ',
+  Paid: '入金済',
+  Overdue: '期限超過',
   Void: '無効',
 }
 
