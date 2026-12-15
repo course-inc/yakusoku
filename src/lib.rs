@@ -23,6 +23,9 @@ use auth::{OidcJwtVerifier, StaticBearerVerifier, TokenVerifier};
 use config::RuntimeConfig;
 use field::{caller_bearer, json_error};
 
+/// Sent on every call yakusoku makes to Field.
+pub const USER_AGENT: &str = concat!("yakusoku-api/", env!("CARGO_PKG_VERSION"));
+
 #[derive(Clone)]
 pub struct AppState {
     pub http: reqwest::Client,
@@ -43,6 +46,9 @@ pub async fn build_app(config: RuntimeConfig) -> anyhow::Result<Router> {
     };
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
+        // Field records the User-Agent on its request spans, so its traces
+        // can tell yakusoku's calls apart from Field's own screens.
+        .user_agent(USER_AGENT)
         .build()?;
     let state = AppState {
         http,
