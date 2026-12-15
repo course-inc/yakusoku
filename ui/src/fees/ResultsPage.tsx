@@ -18,6 +18,7 @@ import {
   monthLabel,
   parseRecipients,
   saveDigestSettings,
+  sendDigestNow,
   SUMMARY_MONTHS,
   totalOf,
   WEEKDAYS,
@@ -65,7 +66,7 @@ export function MonthlyResultsPage() {
         <>
           <Metrics>
             <Metric label={`直近${SUMMARY_MONTHS}か月の請求`} value={`${total.sentCount} 件 / ${yen(total.billedAmount, summary.currency)}`} />
-            <Metric label="回収ずみ" value={yen(total.collectedAmount, summary.currency)} tone="success" />
+            <Metric label="回収済" value={yen(total.collectedAmount, summary.currency)} tone="success" />
             <Metric label="未回収" value={yen(total.unpaidAmount, summary.currency)} tone={total.unpaidAmount > 0 ? 'warning' : undefined} />
             <Metric label="回収率" value={rate(collectionRate(total))} />
           </Metrics>
@@ -76,7 +77,7 @@ export function MonthlyResultsPage() {
                   <TableHead>送った月</TableHead>
                   <TableHead className="text-right">請求した人数</TableHead>
                   <TableHead className="text-right">請求額</TableHead>
-                  <TableHead className="text-right">回収ずみ</TableHead>
+                  <TableHead className="text-right">回収済</TableHead>
                   <TableHead className="text-right">未回収</TableHead>
                   <TableHead className="text-right">回収率</TableHead>
                 </TableRow>
@@ -95,7 +96,7 @@ export function MonthlyResultsPage() {
               </TableBody>
             </Table>
           </Panel>
-          <Hint>未回収は、送ったあとまだ支払われていない請求です（期限すぎを含みます）。</Hint>
+          <Hint>未回収は、送ったあとまだ支払われていない請求です（期限超過を含みます）。</Hint>
         </>
       )}
     </section>
@@ -143,6 +144,32 @@ function DigestForm({ settings, onSaved }: { settings: DigestSettings; onSaved: 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+
+  const [sending, setSending] = useState(false)
+  const unsaved = enabled !== settings.enabled || weekday !== settings.weekday
+    || recipientsText.trim() !== settings.recipients.join('\n')
+
+  async function sendNow() {
+    setDone(null)
+    setError(null)
+    setSending(true)
+    try {
+      const result = await sendDigestNow()
+      if (result.failed.length > 0) {
+        setError(`${result.failed.map(item => item.recipient).join('、')} に送れませんでした。${result.sent.length > 0 ? `${result.sent.join('、')} には送りました。` : ''}`)
+      } else {
+        setDone(`${result.sent.join('、')} に送りました。`)
+      }
+    } catch (reason) {
+      setError(reason instanceof ApiError && reason.status === 429
+        ? '少し前に送ったばかりです。1分ほど待ってからもう一度押してください。'
+        : reason instanceof ApiError && reason.status === 403
+          ? 'このアカウントには週次メールを送る権限がありません。管理者に頼んでください。'
+          : message(reason))
+    } finally {
+      setSending(false)
+    }
+  }
 
   const draft: DigestSettings = { enabled, weekday, recipients: parseRecipients(recipientsText) }
   const problems = digestProblems(draft)
@@ -203,7 +230,21 @@ function DigestForm({ settings, onSaved }: { settings: DigestSettings; onSaved: 
       {done ? <SuccessText>{done}</SuccessText> : null}
       <div className="flex flex-wrap gap-2">
         <Button disabled={saving} onClick={() => void save()}>{saving ? '保存しています…' : '保存する'}</Button>
+        <Button
+          variant="outline"
+          disabled={sending || saving || unsaved || settings.recipients.length === 0}
+          onClick={() => void sendNow()}
+        >
+          {sending ? '送っています…' : '今すぐ送る'}
+        </Button>
       </div>
+      <Hint>
+        {settings.recipients.length === 0
+          ? '送り先を保存すると、今週の内容をすぐに送れます。'
+          : unsaved
+            ? '変更を保存してから送れます。'
+            : '保存した送り先に、今週の内容をすぐに送ります。決めた曜日の送信はそのまま届きます。'}
+      </Hint>
     </div>
   )
 }

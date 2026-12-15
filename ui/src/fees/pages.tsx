@@ -156,8 +156,8 @@ export function FeeListPage() {
       <Metrics>
         <Metric label="表示中" value={`${summary.count} 件`} />
         <Metric label="未入金" value={yen(summary.unpaid)} tone={summary.unpaid > 0 ? 'warning' : undefined} />
-        <Metric label="期限すぎ" value={`${summary.overdue} 件`} tone={summary.overdue > 0 ? 'danger' : undefined} />
-        <Metric label="入金ずみ" value={yen(summary.paid)} tone="success" />
+        <Metric label="期限超過" value={`${summary.overdue} 件`} tone={summary.overdue > 0 ? 'danger' : undefined} />
+        <Metric label="入金済" value={yen(summary.paid)} tone="success" />
       </Metrics>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm">

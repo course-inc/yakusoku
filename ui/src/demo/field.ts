@@ -20,6 +20,7 @@ export const DEMO_USER = { id: 'demo', name: 'デモ担当者', email: null }
 
 export type DemoMessage = {
   id: string
+  /** Empty for the weekly email, which is about no single fee. */
   feeId: string
   invoiceNumber: string
   channel: 'sms' | 'email'
@@ -461,7 +462,7 @@ export function weeklyDigestPreview(state: DemoState, now = new Date()) {
     '',
     ...(unpaid.length > 0
       ? ['入金がない請求', ...unpaid.map(fee =>
-        `・${fee.invoiceNumber}　${fee.clientName ?? ''}様　${yenText(fee.totalAmount)}　期限 ${japaneseDate(fee.dueDate)}${fee.dueDate < businessDate ? '（期限すぎ）' : ''}`), '']
+        `・${fee.invoiceNumber}　${fee.clientName ?? ''}様　${yenText(fee.totalAmount)}　期限 ${japaneseDate(fee.dueDate)}${fee.dueDate < businessDate ? '（期限超過）' : ''}`), '']
       : []),
     'このメールは TACHYON Field から毎週お送りしています。',
   ]
@@ -516,6 +517,18 @@ export function handleDemoRequest(
   if (route === `${FEES}/summary` && method === 'GET') {
     const months = Math.min(36, Math.max(1, Number(url.searchParams.get('months') ?? 12)))
     return answer(summarizeDemo(state, months, now))
+  }
+  if (route === `${FEES}/digest-settings/send` && method === 'POST') {
+    if (state.digest.recipients.length === 0) throw new DemoApiError('送り先を保存してから送ってください。', 400)
+    const email = weeklyDigestPreview(state, now)
+    const sentAt = now.toISOString()
+    for (const to of state.digest.recipients) {
+      state.outbox.unshift({
+        id: `msg_${state.outbox.length + 1}`, feeId: '', invoiceNumber: '週次メール',
+        channel: 'email', to, subject: email.subject, body: email.body, sentAt,
+      })
+    }
+    return answer({ sent: state.digest.recipients, failed: [] })
   }
   if (route === `${FEES}/digest-settings`) {
     if (method === 'PUT') {
@@ -584,7 +597,7 @@ export function handleDemoRequest(
       return answer(fee)
     }
     if (action === 'void' && method === 'POST') {
-      if (fee.status === 'Paid') throw new DemoApiError('入金ずみの請求は取り消せません。', 409)
+      if (fee.status === 'Paid') throw new DemoApiError('入金済の請求は取り消せません。', 409)
       const reason = String(parseBody(init).reason ?? '').trim()
       const key = header(init, 'Idempotency-Key')
       if (fee.status !== 'Void') {

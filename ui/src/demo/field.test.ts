@@ -130,6 +130,8 @@ describe('the demo Field API', () => {
       method: 'PUT', body: JSON.stringify({ enabled: true, recipients: ['a@example.com'], weekday: 3 }),
     })
     expect(saved.recipients).toEqual(['a@example.com'])
+    const sent = call<{ sent: string[] }>('/v1/cancellation-fees/digest-settings/send', { method: 'POST', body: '{}' })
+    expect(sent.sent).toEqual(['a@example.com'])
     const logo = { filename: 'l.png', contentType: 'image/png', dataBase64: 'AA==', updatedAt: NOW.toISOString() }
     call('/v1/field/storefront-profile', { method: 'PUT', body: JSON.stringify({ displayName: 'デモ ゴルフ倶楽部', logo }) })
     expect(call<{ logo: unknown }>('/v1/field/storefront-profile').logo).toEqual(logo)
@@ -155,7 +157,7 @@ describe('demo monthly results and weekly email', () => {
     const preview = weeklyDigestPreview(state, NOW)
     expect(preview.subject).toContain('デモ ゴルフ倶楽部')
     expect(preview.body).toContain('山本 さくら様')
-    expect(preview.body).toContain('（期限すぎ）')
+    expect(preview.body).toContain('（期限超過）')
   })
 })
 
