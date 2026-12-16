@@ -235,7 +235,7 @@ export function App() {
         {route === 'new' ? <NewFeePage tenant={auth.tenant} />
           : route === 'payment-page' ? <LogoPage tenantName={auth.tenant.name} />
           : route === 'results' ? <MonthlyResultsPage />
-          : route === 'weekly-email' ? <WeeklyEmailPage />
+          : route === 'weekly-email' ? <WeeklyEmailPage email={auth.profile.user.email ?? ''} />
           : route === 'templates' ? <TemplatesPage />
           : route === 'demo/outbox' && isDemo() ? <DemoOutboxPage />
           : route.startsWith('fees/') ? <FeeDetailPage key={route} id={decodeURIComponent(route.slice('fees/'.length))} tenant={auth.tenant} />
