@@ -390,6 +390,73 @@ mod tests {
         assert_eq!(me_platforms(None).await, ["tn_test", "tn_test", "tn_test"]);
     }
 
+    /// Field's `/v1/erp/me` with three tenants, and a fee list that refuses
+    /// `tn_denied` and fails on `tn_broken`.
+    async fn fee_access_upstream() -> String {
+        let app = Router::new()
+            .route(
+                "/v1/erp/me",
+                get(|| async {
+                    axum::Json(serde_json::json!({
+                        "user": { "id": "us_1", "email": null, "username": "u" },
+                        "tenants": [
+                            { "id": "tn_ok", "name": "ok" },
+                            { "id": "tn_denied", "name": "denied" },
+                            { "id": "tn_broken", "name": "broken" }
+                        ],
+                        "defaultTenantId": "tn_denied"
+                    }))
+                }),
+            )
+            .route(
+                "/v1/cancellation-fees",
+                get(|headers: axum::http::HeaderMap, uri: axum::http::Uri| async move {
+                    let text = |name: &str| {
+                        headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string()
+                    };
+                    // The caller's own bearer, scoped to the tenant and its platform.
+                    if text("authorization") != "Bearer good"
+                        || text("x-platform-id") != "tn_test"
+                        || uri.query() != Some("limit=1")
+                    {
+                        return StatusCode::BAD_REQUEST;
+                    }
+                    match text("x-operator-id").as_str() {
+                        "tn_ok" => StatusCode::OK,
+                        "tn_denied" => StatusCode::FORBIDDEN,
+                        _ => StatusCode::INTERNAL_SERVER_ERROR,
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn me_leaves_out_tenants_whose_fees_field_refuses() {
+        let mut state = state();
+        state.field_api_url = fee_access_upstream().await;
+        let request = Request::get("/v1/me")
+            .header("authorization", "Bearer good")
+            .body(Body::empty())
+            .unwrap();
+        let response = router(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let me: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let ids: Vec<_> = me["tenants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tenant| tenant["id"].as_str().unwrap())
+            .collect();
+        // A refusal hides the tenant; a failed check keeps it.
+        assert_eq!(ids, ["tn_ok", "tn_broken"]);
+        assert!(me["defaultTenantId"].is_null(), "the default was hidden");
+    }
+
     #[tokio::test]
     async fn accepted_request_reaches_field() {
         let request = Request::get("/field-api/v1/cancellation-fees")

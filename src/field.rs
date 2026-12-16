@@ -2,6 +2,7 @@
 //!
 //! - `GET /v1/me` turns Field's `/v1/erp/me` into the signed-in user and the
 //!   tenants they can pick, each with its platform from Tachyon's `/v1/me`.
+//!   A tenant whose cancellation fees Field refuses to list is left out.
 //! - `/field-api/*` forwards only the dedicated cancellation-fee API, its
 //!   monthly totals, weekly email settings, message templates and payment-page
 //!   logo included (and a read-only customer search for picking the fee's
@@ -23,8 +24,9 @@ use crate::AppState;
 
 const MAX_PROXY_BODY_BYTES: usize = 1024 * 1024;
 const PLATFORM_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
-/// Field attaches an extension's enabled flag per tenant. yakusoku lists every
-/// tenant regardless; Field itself refuses fee actions the member lacks.
+const FEE_ACCESS_TIMEOUT: Duration = Duration::from_secs(5);
+/// Field attaches an extension's enabled flag per tenant. yakusoku ignores it
+/// and asks Field per tenant whether the member may list cancellation fees.
 pub(crate) const PROFILE_EXTENSION_KEY: &str = "yakusoku";
 
 pub async fn proxy_field_api(
@@ -254,7 +256,10 @@ pub async fn get_me(State(state): State<AppState>, headers: HeaderMap) -> Respon
         return json_error(StatusCode::BAD_GATEWAY, "Field profile is unavailable");
     }
     match upstream.json::<FieldProfile>().await {
-        Ok(profile) => Json(me_response(profile, &platforms, &state.platform_id)).into_response(),
+        Ok(profile) => {
+            let me = me_response(profile, &platforms, &state.platform_id);
+            Json(without_fee_denied_tenants(&state, authorization, me).await).into_response()
+        }
         Err(error) => {
             tracing::warn!(%error, "Field profile response was malformed");
             json_error(StatusCode::BAD_GATEWAY, "Field profile is unavailable")
@@ -343,6 +348,87 @@ fn me_response(
             })
             .collect(),
         default_tenant_id: profile.default_tenant_id,
+    }
+}
+
+/// Drops the tenants where Field refuses the caller the cancellation-fee list,
+/// so the picker offers only tenants yakusoku can open. Each tenant is asked
+/// with its own platform, the same way the screens will call it.
+async fn without_fee_denied_tenants(
+    state: &AppState,
+    authorization: &str,
+    mut me: MeResponse,
+) -> MeResponse {
+    let mut checks = tokio::task::JoinSet::new();
+    for (index, tenant) in me.tenants.iter().enumerate() {
+        let http = state.http.clone();
+        let field_api_url = state.field_api_url.clone();
+        let authorization = authorization.to_string();
+        let tenant_id = tenant.id.clone();
+        let platform_id = tenant.platform_id.clone();
+        checks.spawn(async move {
+            let denied =
+                fee_list_denied(&http, &field_api_url, &authorization, &tenant_id, &platform_id)
+                    .await;
+            (index, denied)
+        });
+    }
+    let mut denied = vec![false; me.tenants.len()];
+    while let Some(result) = checks.join_next().await {
+        if let Ok((index, is_denied)) = result {
+            denied[index] = is_denied;
+        }
+    }
+    let mut index = 0;
+    me.tenants.retain(|_| {
+        let keep = !denied[index];
+        index += 1;
+        keep
+    });
+    if me
+        .default_tenant_id
+        .as_ref()
+        .is_some_and(|id| !me.tenants.iter().any(|tenant| &tenant.id == id))
+    {
+        me.default_tenant_id = None;
+    }
+    me
+}
+
+/// Whether Field answers 403 to listing this tenant's cancellation fees. Any
+/// other answer, a timeout or an error included, keeps the tenant, so a Field
+/// hiccup never empties the picker; the screen still explains a refusal.
+async fn fee_list_denied(
+    http: &reqwest::Client,
+    field_api_url: &str,
+    authorization: &str,
+    tenant_id: &str,
+    platform_id: &str,
+) -> bool {
+    let Ok(mut url) = reqwest::Url::parse(field_api_url) else {
+        return false;
+    };
+    url.set_path("/v1/cancellation-fees");
+    url.query_pairs_mut().append_pair("limit", "1");
+    let response = http
+        .get(url)
+        .timeout(FEE_ACCESS_TIMEOUT)
+        .header(header::AUTHORIZATION, authorization)
+        .header(header::ACCEPT, "application/json")
+        .header("x-operator-id", tenant_id)
+        .header("x-platform-id", platform_id)
+        .send()
+        .await;
+    match response {
+        Ok(response) if response.status() == reqwest::StatusCode::FORBIDDEN => {
+            tracing::info!(tenant_id, "hiding a tenant without cancellation-fee access");
+            true
+        }
+        Ok(_) => false,
+        Err(error) => {
+            tracing::warn!(%error, tenant_id, "cancellation-fee access check failed; keeping the tenant");
+            false
+        }
     }
 }
 
