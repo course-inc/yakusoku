@@ -1,7 +1,7 @@
 //! The two ways yakusoku talks to TACHYON Field.
 //!
 //! - `GET /v1/me` turns Field's `/v1/erp/me` into the signed-in user and the
-//!   tenants they can pick.
+//!   tenants they can pick, each with its platform from Tachyon's `/v1/me`.
 //! - `/field-api/*` forwards only the dedicated cancellation-fee API, its
 //!   monthly totals, weekly email settings, message templates and payment-page
 //!   logo included (and a read-only customer search for picking the fee's
@@ -17,10 +17,12 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, time::Duration};
 
 use crate::AppState;
 
 const MAX_PROXY_BODY_BYTES: usize = 1024 * 1024;
+const PLATFORM_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Field attaches an extension's enabled flag per tenant. yakusoku lists every
 /// tenant regardless; Field itself refuses fee actions the member lacks.
 pub(crate) const PROFILE_EXTENSION_KEY: &str = "yakusoku";
@@ -229,14 +231,15 @@ pub async fn get_me(State(state): State<AppState>, headers: HeaderMap) -> Respon
     url.query_pairs_mut()
         .append_pair("extensionKey", PROFILE_EXTENSION_KEY);
 
-    let upstream = match state
+    let profile_request = state
         .http
         .get(url)
         .header(header::AUTHORIZATION, authorization)
         .header(header::ACCEPT, "application/json")
-        .send()
-        .await
-    {
+        .send();
+    let (upstream, platforms) =
+        tokio::join!(profile_request, tenant_platforms(&state, authorization));
+    let upstream = match upstream {
         Ok(response) => response,
         Err(error) => {
             tracing::warn!(%error, "Field profile request failed");
@@ -251,7 +254,7 @@ pub async fn get_me(State(state): State<AppState>, headers: HeaderMap) -> Respon
         return json_error(StatusCode::BAD_GATEWAY, "Field profile is unavailable");
     }
     match upstream.json::<FieldProfile>().await {
-        Ok(profile) => Json(me_response(profile, &state.platform_id)).into_response(),
+        Ok(profile) => Json(me_response(profile, &platforms, &state.platform_id)).into_response(),
         Err(error) => {
             tracing::warn!(%error, "Field profile response was malformed");
             json_error(StatusCode::BAD_GATEWAY, "Field profile is unavailable")
@@ -259,7 +262,63 @@ pub async fn get_me(State(state): State<AppState>, headers: HeaderMap) -> Respon
     }
 }
 
-fn me_response(profile: FieldProfile, platform_id: &str) -> MeResponse {
+#[derive(Debug, Deserialize)]
+struct TachyonProfile {
+    tenants: Vec<TachyonTenant>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TachyonTenant {
+    id: String,
+    platform_id: Option<String>,
+    parent_tenant_id: Option<String>,
+}
+
+/// Which platform each of the caller's tenants is under. Tenants live under
+/// more than one, and Tachyon refuses every action of a member who is not an
+/// administrator when `x-platform-id` names another one. Empty when Tachyon
+/// cannot answer.
+async fn tenant_platforms(state: &AppState, authorization: &str) -> HashMap<String, String> {
+    let profile = async {
+        state
+            .http
+            .get(format!("{}/v1/me", state.tachyon_api_url))
+            .timeout(PLATFORM_LOOKUP_TIMEOUT)
+            .header(header::AUTHORIZATION, authorization)
+            .header(header::ACCEPT, "application/json")
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<TachyonProfile>()
+            .await
+    };
+    match profile.await {
+        Ok(profile) => platforms_by_tenant(profile),
+        Err(error) => {
+            tracing::warn!(%error, "Tachyon profile is unavailable; using the default platform");
+            HashMap::new()
+        }
+    }
+}
+
+/// Tachyon scopes a tenant nested under another operator to that operator, so
+/// the direct parent comes before the root platform.
+fn platforms_by_tenant(profile: TachyonProfile) -> HashMap<String, String> {
+    profile
+        .tenants
+        .into_iter()
+        .filter_map(|tenant| {
+            let platform = tenant.parent_tenant_id.or(tenant.platform_id)?;
+            Some((tenant.id, platform))
+        })
+        .collect()
+}
+
+fn me_response(
+    profile: FieldProfile,
+    platforms: &HashMap<String, String>,
+    default_platform_id: &str,
+) -> MeResponse {
     let user = profile.user;
     MeResponse {
         user: MeUser {
@@ -275,9 +334,12 @@ fn me_response(profile: FieldProfile, platform_id: &str) -> MeResponse {
             .tenants
             .into_iter()
             .map(|tenant| MeTenant {
+                platform_id: platforms
+                    .get(&tenant.id)
+                    .map_or(default_platform_id, String::as_str)
+                    .to_string(),
                 id: tenant.id,
                 name: tenant.name,
-                platform_id: platform_id.to_string(),
             })
             .collect(),
         default_tenant_id: profile.default_tenant_id,
@@ -377,7 +439,7 @@ mod tests {
     }
 
     #[test]
-    fn me_lists_every_tenant_with_the_configured_platform() {
+    fn me_lists_every_tenant_whatever_its_extension_says() {
         let profile: FieldProfile = serde_json::from_value(serde_json::json!({
             "user": { "id": "us_1", "sub": "s", "email": "a@example.com", "username": "" },
             "tenants": [
@@ -388,7 +450,7 @@ mod tests {
         }))
         .unwrap();
 
-        let me = me_response(profile, "tn_platform");
+        let me = me_response(profile, &HashMap::new(), "tn_platform");
 
         assert_eq!(me.user.name, "a@example.com");
         assert_eq!(me.tenants.len(), 2);
