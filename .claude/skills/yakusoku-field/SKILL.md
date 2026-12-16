@@ -22,7 +22,7 @@ yakusoku は TACHYON Field の上に乗る薄いアプリです。**データと
 
 - 画面は TACHYON の Cognito（public client `5oafg9ptonbjumdh1pc7khirp1`、user pool `ap-northeast-1_8Ga4bK5M4`）に `USER_PASSWORD_AUTH` でログインする。client secret は使わない・置かない。
 - `yakusoku-api` は access token を OIDC/JWKS で検証してから（`src/auth.rs`）、**同じ bearer** を Field に渡す。サービスアカウントや固定 token で Field を呼ばない。権限判断は Field（`field:ListCancellationFees` / `field:ManageCancellationFees` など）に任せる。
-- テナントは `x-operator-id`（選んだテナント ID）と `x-platform-id`（既定 `tn_01hjjn348rn3t49zz6hvmfq67p`）で渡す。
+- テナントは `x-operator-id`（選んだテナント ID）と `x-platform-id`（そのテナントの親）で渡す。親はテナントごとに違うので、`/v1/me` が Tachyon の `/v1/me` から引いて返す。固定すると、管理者でない利用者だけが全操作で 403 になる。
 - Field 由来の 401 は `upstream_authentication_expired` として返し、画面は再ログインへ誘導する。403 は権限不足として表示する（ログアウトさせない）。
 
 ## 3. Field を新しく呼ぶときの手順

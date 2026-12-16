@@ -6,8 +6,8 @@ use crate::auth::{AuthConfig, AuthConfigError};
 use crate::demo::{cognito_endpoint, DemoLogin};
 
 pub const DEFAULT_FIELD_API_URL: &str = "https://tachyon-field-api.txcloud.app";
-/// Tachyon production platform. Tenants of the sandbox platform need
-/// `YAKUSOKU_PLATFORM_ID` set to the sandbox platform id.
+pub const DEFAULT_TACHYON_API_URL: &str = "https://api.n1.tachy.one";
+/// Tachyon production platform, for a tenant whose own platform is unknown.
 pub const DEFAULT_PLATFORM_ID: &str = "tn_01hjjn348rn3t49zz6hvmfq67p";
 
 #[derive(Debug, Clone, Parser)]
@@ -20,7 +20,12 @@ pub struct RuntimeConfig {
     #[arg(long, env = "TACHYON_FIELD_API_URL", default_value = DEFAULT_FIELD_API_URL)]
     pub field_api_url: String,
 
-    /// Platform id sent as `x-platform-id` with every tenant-scoped Field call.
+    /// Tachyon API base URL. Its profile says which platform each tenant is
+    /// under.
+    #[arg(long, env = "TACHYON_API_URL", default_value = DEFAULT_TACHYON_API_URL)]
+    pub tachyon_api_url: String,
+
+    /// Platform id for a tenant Tachyon's profile does not resolve.
     #[arg(long, env = "YAKUSOKU_PLATFORM_ID", default_value = DEFAULT_PLATFORM_ID)]
     pub platform_id: String,
 

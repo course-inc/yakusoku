@@ -30,6 +30,7 @@ pub const USER_AGENT: &str = concat!("yakusoku-api/", env!("CARGO_PKG_VERSION"))
 pub struct AppState {
     pub http: reqwest::Client,
     pub field_api_url: String,
+    pub tachyon_api_url: String,
     pub platform_id: String,
     pub verifier: Arc<dyn TokenVerifier>,
     /// The public demo's sign-in, when its account is configured.
@@ -53,6 +54,7 @@ pub async fn build_app(config: RuntimeConfig) -> anyhow::Result<Router> {
     let state = AppState {
         http,
         field_api_url: config.field_api_url.trim_end_matches('/').to_string(),
+        tachyon_api_url: config.tachyon_api_url.trim_end_matches('/').to_string(),
         platform_id: config.platform_id.clone(),
         verifier,
         demo: config.demo_login(),
@@ -161,6 +163,7 @@ mod tests {
             http: reqwest::Client::new(),
             // Port 9 (discard) refuses connections, so a forwarded call fails fast.
             field_api_url: "http://127.0.0.1:9".to_string(),
+            tachyon_api_url: "http://127.0.0.1:9".to_string(),
             platform_id: "tn_test".to_string(),
             verifier: Arc::new(StaticBearerVerifier::new("good".to_string())),
             demo: None,
@@ -324,6 +327,67 @@ mod tests {
             demo_login("other", &["tn_demo"]).await,
             StatusCode::SERVICE_UNAVAILABLE
         );
+    }
+
+    /// The `platformId` of each tenant `/v1/me` lists, in order.
+    async fn me_platforms(tachyon_api_url: Option<String>) -> Vec<String> {
+        let mut state = state();
+        state.field_api_url = fake_upstream("good", &["tn_a", "tn_b", "tn_c"]).await;
+        if let Some(url) = tachyon_api_url {
+            state.tachyon_api_url = url;
+        }
+        let request = Request::get("/v1/me")
+            .header("authorization", "Bearer good")
+            .body(Body::empty())
+            .unwrap();
+        let response = router(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let me: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        me["tenants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tenant| tenant["platformId"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn me_gives_each_tenant_its_own_platform() {
+        let app = Router::new().route(
+            "/v1/me",
+            get(|headers: axum::http::HeaderMap| async move {
+                // The caller's own bearer, and no tenant scope.
+                if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer good")
+                    || headers.contains_key("x-operator-id")
+                    || headers.contains_key("x-platform-id")
+                {
+                    return StatusCode::BAD_REQUEST.into_response();
+                }
+                axum::Json(serde_json::json!({
+                    "user": { "id": "us_1" },
+                    "tenants": [
+                        { "id": "tn_a", "platform_id": "tn_sandbox", "parent_tenant_id": "tn_sandbox" },
+                        { "id": "tn_b", "platform_id": "tn_root", "parent_tenant_id": "tn_operator" }
+                    ]
+                }))
+                .into_response()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        // tn_b is nested under an operator; tn_c is not in Tachyon's answer.
+        assert_eq!(
+            me_platforms(Some(format!("http://{addr}"))).await,
+            ["tn_sandbox", "tn_operator", "tn_test"]
+        );
+    }
+
+    #[tokio::test]
+    async fn me_still_lists_tenants_when_tachyon_is_unreachable() {
+        assert_eq!(me_platforms(None).await, ["tn_test", "tn_test", "tn_test"]);
     }
 
     #[tokio::test]
