@@ -233,7 +233,7 @@ export function App() {
       ) : null}
       <main className="mx-auto max-w-[960px] px-4 py-6 print:max-w-none print:p-0" key={`${auth.tenant.id}:${demoEpoch}`}>
         {route === 'new' ? <NewFeePage tenant={auth.tenant} />
-          : route === 'payment-page' ? <LogoPage tenantName={auth.tenant.name} />
+          : route === 'payment-page' ? <LogoPage />
           : route === 'results' ? <MonthlyResultsPage />
           : route === 'weekly-email' ? <WeeklyEmailPage email={auth.profile.user.email ?? ''} />
           : route === 'templates' ? <TemplatesPage />

@@ -3,10 +3,9 @@
 //! - `GET /v1/me` turns Field's `/v1/erp/me` into the signed-in user and the
 //!   tenants they can pick.
 //! - `/field-api/*` forwards only the dedicated cancellation-fee API, its
-//!   monthly totals and weekly email settings included (and the storefront
-//!   profile, which holds the logo on the fee payment page, and a read-only
-//!   customer search for picking the fee's recipient, and the writes of the
-//!   cancellation-fee SMS and email templates). Field
+//!   monthly totals, weekly email settings, message templates and payment-page
+//!   logo included (and a read-only customer search for picking the fee's
+//!   recipient). Field
 //!   authorizes every call against the caller's own bearer, so yakusoku never
 //!   holds a service token and cannot widen what an operator may do.
 
@@ -32,7 +31,7 @@ pub async fn proxy_field_api(
     request: Request<Body>,
 ) -> Response<Body> {
     let path = format!("/{}", path.trim_start_matches('/'));
-    if !is_allowed_request(request.method(), &path, request.uri().query()) {
+    if !is_allowed_route(request.method(), &path) {
         return json_error(StatusCode::NOT_FOUND, "Field API path is not available");
     }
     let Ok(mut url) = reqwest::Url::parse(&state.field_api_url) else {
@@ -112,41 +111,23 @@ pub async fn proxy_field_api(
         .unwrap_or_else(|_| json_error(StatusCode::BAD_GATEWAY, "Field API response failed"))
 }
 
-/// The route rule below, plus the query rule of the template writes: Field
-/// keeps quotation, invoice and cancellation-fee templates behind one path,
-/// told apart by `?document=`. yakusoku may write only the cancellation-fee
-/// ones, so any other query is refused before it reaches Field.
-pub fn is_allowed_request(method: &Method, path: &str, query: Option<&str>) -> bool {
-    if is_template_write(method, path) {
-        return matches!(
-            query,
-            Some("document=cancel_fee_email" | "document=cancel_fee_sms")
-        );
-    }
-    is_allowed_route(method, path)
-}
-
-/// Saving a cancellation-fee SMS or email template. Field has no write under
-/// `/v1/cancellation-fees/templates`; its own settings screen saves them here.
-fn is_template_write(method: &Method, path: &str) -> bool {
-    if path == TEMPLATE_WRITE_PATH {
-        return method == Method::POST;
-    }
-    path.strip_prefix(TEMPLATE_WRITE_PATH)
-        .and_then(|rest| rest.strip_prefix('/'))
-        .is_some_and(|id| is_id(id) && (method == Method::PUT || method == Method::DELETE))
-}
-
-const TEMPLATE_WRITE_PATH: &str = "/v1/erp/quotation-email/templates";
-
 /// Only the dedicated cancellation-fee API. A general `/v1/invoices` route is
 /// deliberately absent: yakusoku must not reach invoices it did not raise.
 pub fn is_allowed_route(method: &Method, path: &str) -> bool {
     if path == "/v1/cancellation-fees" {
         return method == Method::GET || method == Method::POST;
     }
+    // SMS and email wording. Field keeps these apart from its quotation and
+    // invoice templates.
     if path == "/v1/cancellation-fees/templates" {
-        return method == Method::GET;
+        return method == Method::GET || method == Method::POST;
+    }
+    if let Some(id) = path.strip_prefix("/v1/cancellation-fees/templates/") {
+        return is_id(id) && (method == Method::PUT || method == Method::DELETE);
+    }
+    // The facility logo on the fee payment page.
+    if path == "/v1/cancellation-fees/logo" {
+        return method == Method::GET || method == Method::PUT || method == Method::DELETE;
     }
     // Monthly totals of the fees sent and collected. Read only.
     if path == "/v1/cancellation-fees/summary" {
@@ -161,11 +142,6 @@ pub fn is_allowed_route(method: &Method, path: &str) -> bool {
     // without waiting for the weekday. Field sends it and limits repeats.
     if path == "/v1/cancellation-fees/digest-settings/send" {
         return method == Method::POST;
-    }
-    // The fee payment page shows the facility logo Field keeps on the
-    // storefront profile; the logo screen reads it and saves it back whole.
-    if path == "/v1/field/storefront-profile" {
-        return method == Method::GET || method == Method::PUT;
     }
     // Candidates for the fee's recipient. Read only: a fee bills a snapshot
     // of the name and contact, and never writes to the customer ledger.
@@ -186,7 +162,7 @@ pub fn is_allowed_route(method: &Method, path: &str) -> bool {
 /// Field's own sub-paths of `/v1/cancellation-fees/` are not fee ids, so a
 /// method the routes above refuse cannot reach them through the id rule.
 fn is_fee_id(value: &str) -> bool {
-    !matches!(value, "templates" | "summary" | "digest-settings") && is_id(value)
+    !matches!(value, "templates" | "logo" | "summary" | "digest-settings") && is_id(value)
 }
 
 fn is_id(value: &str) -> bool {
@@ -366,10 +342,6 @@ mod tests {
         assert!(!is_allowed_route(&Method::POST, "/v1/cancellation-fees/digest-settings/other"));
         assert!(!is_allowed_route(&Method::PATCH, "/v1/cancellation-fees/templates"));
         assert!(!is_allowed_route(&Method::POST, "/v1/cancellation-fees/summary/send"));
-        assert!(is_allowed_route(&Method::GET, "/v1/field/storefront-profile"));
-        assert!(is_allowed_route(&Method::PUT, "/v1/field/storefront-profile"));
-        assert!(!is_allowed_route(&Method::DELETE, "/v1/field/storefront-profile"));
-        assert!(!is_allowed_route(&Method::PUT, "/v1/field/storefront-profile/logo"));
         assert!(is_allowed_route(&Method::GET, "/v1/storekit/customers"));
         assert!(!is_allowed_route(&Method::POST, "/v1/storekit/customers"));
         assert!(!is_allowed_route(&Method::GET, "/v1/storekit/customers/cus_01"));
@@ -377,28 +349,31 @@ mod tests {
     }
 
     #[test]
-    fn template_writes_only_reach_the_cancellation_fee_documents() {
-        let email = Some("document=cancel_fee_email");
-        let sms = Some("document=cancel_fee_sms");
-        let path = "/v1/erp/quotation-email/templates";
-        assert!(is_allowed_request(&Method::POST, path, email));
-        assert!(is_allowed_request(&Method::POST, path, sms));
-        assert!(is_allowed_request(&Method::PUT, &format!("{path}/qemtpl_01"), sms));
-        assert!(is_allowed_request(&Method::DELETE, &format!("{path}/qemtpl_01"), email));
+    fn templates_and_the_logo_are_written_through_the_cancellation_fee_api_only() {
+        let templates = "/v1/cancellation-fees/templates";
+        assert!(is_allowed_route(&Method::POST, templates));
+        assert!(!is_allowed_route(&Method::PUT, templates));
+        assert!(!is_allowed_route(&Method::DELETE, templates));
+        let template = "/v1/cancellation-fees/templates/qemtpl_01";
+        assert!(is_allowed_route(&Method::PUT, template));
+        assert!(is_allowed_route(&Method::DELETE, template));
+        assert!(!is_allowed_route(&Method::GET, template));
+        assert!(!is_allowed_route(&Method::POST, template));
+        assert!(!is_allowed_route(&Method::PUT, "/v1/cancellation-fees/templates/"));
+        assert!(!is_allowed_route(&Method::PUT, "/v1/cancellation-fees/templates/a/b"));
 
-        for query in [None, Some(""), Some("document=quotation"), Some("document=invoice"),
-            Some("document=cancel_fee_email&document=quotation"), Some("document=cancel_fee_email&x=1")] {
-            assert!(!is_allowed_request(&Method::POST, path, query), "{query:?}");
-            assert!(!is_allowed_request(&Method::PUT, &format!("{path}/qemtpl_01"), query), "{query:?}");
+        let logo = "/v1/cancellation-fees/logo";
+        for method in [Method::GET, Method::PUT, Method::DELETE] {
+            assert!(is_allowed_route(&method, logo), "{method}");
         }
-        assert!(!is_allowed_request(&Method::GET, path, email));
-        assert!(!is_allowed_request(&Method::PUT, path, email));
-        assert!(!is_allowed_request(&Method::POST, &format!("{path}/qemtpl_01"), email));
-        assert!(!is_allowed_request(&Method::PUT, &format!("{path}/a/b"), email));
-        assert!(!is_allowed_request(&Method::DELETE, &format!("{path}/"), email));
-        assert!(!is_allowed_request(&Method::POST, "/v1/erp/quotation-email/send", email));
-        // Other routes are unaffected by the query.
-        assert!(is_allowed_request(&Method::GET, "/v1/cancellation-fees", Some("limit=100")));
+        assert!(!is_allowed_route(&Method::PATCH, logo));
+        assert!(!is_allowed_route(&Method::POST, "/v1/cancellation-fees/logo/send"));
+
+        // The shared records behind them stay out of reach.
+        assert!(!is_allowed_route(&Method::POST, "/v1/erp/quotation-email/templates"));
+        assert!(!is_allowed_route(&Method::PUT, "/v1/erp/quotation-email/templates/qemtpl_01"));
+        assert!(!is_allowed_route(&Method::GET, "/v1/field/storefront-profile"));
+        assert!(!is_allowed_route(&Method::PUT, "/v1/field/storefront-profile"));
     }
 
     #[test]

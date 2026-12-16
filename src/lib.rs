@@ -90,8 +90,8 @@ fn cors_layer(origins: &[String]) -> anyhow::Result<Option<CorsLayer>> {
     Ok(Some(
         CorsLayer::new()
             .allow_origin(AllowOrigin::list(origins))
-            // PUT saves the logo (storefront profile), the weekly email settings and
-            // a template; DELETE removes a template.
+            // PUT saves the logo, the weekly email settings and a template; DELETE
+            // removes the logo or a template.
             .allow_methods([
                 Method::GET,
                 Method::POST,

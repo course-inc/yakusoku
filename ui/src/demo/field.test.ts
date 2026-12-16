@@ -132,9 +132,11 @@ describe('the demo Field API', () => {
     expect(saved.recipients).toEqual(['a@example.com'])
     const sent = call<{ sent: string[] }>('/v1/cancellation-fees/digest-settings/send', { method: 'POST', body: '{}' })
     expect(sent.sent).toEqual(['a@example.com'])
-    const logo = { filename: 'l.png', contentType: 'image/png', dataBase64: 'AA==', updatedAt: NOW.toISOString() }
-    call('/v1/field/storefront-profile', { method: 'PUT', body: JSON.stringify({ displayName: 'デモ ゴルフ倶楽部', logo }) })
-    expect(call<{ logo: unknown }>('/v1/field/storefront-profile').logo).toEqual(logo)
+    const logo = { filename: 'l.png', contentType: 'image/png', dataBase64: 'AA==' }
+    call('/v1/cancellation-fees/logo', { method: 'PUT', body: JSON.stringify(logo) })
+    expect(call<{ logo: unknown }>('/v1/cancellation-fees/logo').logo).toEqual({ ...logo, updatedAt: NOW.toISOString() })
+    call('/v1/cancellation-fees/logo', { method: 'DELETE' })
+    expect(call<{ logo: unknown }>('/v1/cancellation-fees/logo').logo).toBeNull()
   })
 })
 
@@ -162,27 +164,27 @@ describe('demo monthly results and weekly email', () => {
 })
 
 describe('demo templates', () => {
-  const write = '/v1/erp/quotation-email/templates'
+  const write = '/v1/cancellation-fees/templates'
   const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) })
 
   it('saves, lists, changes and removes a template per channel', () => {
     const { call } = setup()
-    const created = call<{ id: string }>(`${write}?document=cancel_fee_sms`, post({ name: '雨天中止', subject: '', body: '{company}\n{url}', isDefault: true }))
+    const created = call<{ id: string }>(`${write}?channel=sms`, post({ name: '雨天中止', subject: '', body: '{company}\n{url}', isDefault: true }))
     expect(call<{ items: { name: string }[] }>('/v1/cancellation-fees/templates?channel=sms').items.map(item => item.name)).toEqual(['雨天中止'])
     expect(call<{ items: unknown[] }>('/v1/cancellation-fees/templates?channel=email').items).toEqual([])
 
-    call(`${write}/${created.id}?document=cancel_fee_sms`, { method: 'PUT', body: JSON.stringify({ name: '雨天中止', subject: '', body: '中止です {url}', isDefault: false }) })
+    call(`${write}/${created.id}?channel=sms`, { method: 'PUT', body: JSON.stringify({ name: '雨天中止', subject: '', body: '中止です {url}', isDefault: false }) })
     expect(call<{ items: { body: string; isDefault: boolean }[] }>('/v1/cancellation-fees/templates?channel=sms').items[0]).toMatchObject({ body: '中止です {url}', isDefault: false })
 
-    call(`${write}/${created.id}?document=cancel_fee_sms`, { method: 'DELETE' })
+    call(`${write}/${created.id}?channel=sms`, { method: 'DELETE' })
     expect(call<{ items: unknown[] }>('/v1/cancellation-fees/templates?channel=sms').items).toEqual([])
   })
 
   it('refuses what Field refuses', () => {
     const { call } = setup()
-    expect(() => call(`${write}?document=quotation`, post({ name: 'x', subject: '', body: 'x' }))).toThrow()
-    expect(() => call(`${write}?document=cancel_fee_sms`, post({ name: 'x', subject: '', body: '{customerName}' }))).toThrow('customerName')
-    call(`${write}?document=cancel_fee_sms`, post({ name: '同じ', subject: '', body: 'a' }))
-    expect(() => call(`${write}?document=cancel_fee_sms`, post({ name: '同じ', subject: '', body: 'b' }))).toThrow('already exists')
+    expect(() => call(`${write}?channel=quotation`, post({ name: 'x', subject: '', body: 'x' }))).toThrow()
+    expect(() => call(`${write}?channel=sms`, post({ name: 'x', subject: '', body: '{customerName}' }))).toThrow('customerName')
+    call(`${write}?channel=sms`, post({ name: '同じ', subject: '', body: 'a' }))
+    expect(() => call(`${write}?channel=sms`, post({ name: '同じ', subject: '', body: 'b' }))).toThrow('already exists')
   })
 })

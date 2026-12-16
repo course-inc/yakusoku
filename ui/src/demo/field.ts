@@ -9,11 +9,11 @@
  * It answers the same paths and shapes the screens use against Field, so the
  * screens need no demo branches of their own.
  */
-import { BUILTIN_TEMPLATES, renderSubject, renderTemplate as renderNotice, TEMPLATE_WRITE_PATH, templateProblems, type PreviewValues } from '../fees/templates'
+import { BUILTIN_TEMPLATES, renderSubject, renderTemplate as renderNotice, templateProblems, type PreviewValues } from '../fees/templates'
 import type { FeeInvoice, FeeStatus } from '../fees/models'
 import { addDays, CANCELLATION_FEE_MARKER, TIME_ZONE } from '../fees/models'
 import type { DigestSettings, FeeSummary, MonthSummary } from '../fees/results'
-import type { StorefrontProfile } from '../fees/logo'
+import { LOGO_PATH, type StorefrontLogo } from '../fees/logo'
 
 export const DEMO_TENANT = { id: 'demo', name: 'デモ ゴルフ倶楽部', platformId: 'demo' } as const
 export const DEMO_USER = { id: 'demo', name: 'デモ担当者', email: 'demo@example.com' }
@@ -37,6 +37,13 @@ export type DemoTemplate = { id: string; channel: 'sms' | 'email'; name: string;
 
 export type DemoCustomer = { id: string; name: string; name_kana: string; phone: string; email: string }
 
+type DemoProfile = {
+  displayName: string
+  phoneNumber?: string | null
+  contactEmail?: string | null
+  logo?: StorefrontLogo | null
+}
+
 export type DemoState = {
   version: 2
   /** The last invoice number used. Messages are numbered apart from it. */
@@ -49,7 +56,7 @@ export type DemoState = {
   digest: DigestSettings
   /** Saved SMS and email templates. Absent in a state saved before templates could be edited. */
   templates?: DemoTemplate[]
-  profile: StorefrontProfile
+  profile: DemoProfile
   customers: DemoCustomer[]
 }
 
@@ -192,7 +199,6 @@ export function seedState(now = new Date(), origin = demoOrigin()): DemoState {
       phoneNumber: '0120-000-000',
       contactEmail: 'info@example.com',
       logo: null,
-      updatedAt: now.toISOString(),
     },
     customers: CUSTOMERS.map(customer => ({ ...customer })),
   }
@@ -487,6 +493,7 @@ function header(init: RequestInit, name: string) {
 }
 
 const FEES = '/v1/cancellation-fees'
+const TEMPLATES = `${FEES}/templates`
 
 /**
  * Answers one Field request against the demo state and saves what changed.
@@ -541,7 +548,7 @@ export function handleDemoRequest(
     }
     return answer(state.digest)
   }
-  if (route === `${FEES}/templates` && method === 'GET') {
+  if (route === TEMPLATES && method === 'GET') {
     const channel = url.searchParams.get('channel')
     const items = (state.templates ?? [])
       .filter(item => item.channel === channel)
@@ -549,15 +556,19 @@ export function handleDemoRequest(
       .map(({ channel: _, ...item }) => item)
     return answer({ items })
   }
-  if (route === TEMPLATE_WRITE_PATH || route.startsWith(`${TEMPLATE_WRITE_PATH}/`)) {
-    return answer(writeDemoTemplate(state, method, route, url.searchParams.get('document'), init))
+  if (route === TEMPLATES || route.startsWith(`${TEMPLATES}/`)) {
+    return answer(writeDemoTemplate(state, method, route, url.searchParams.get('channel'), init))
   }
-  if (route === '/v1/field/storefront-profile') {
-    if (method === 'PUT') {
-      const body = parseBody(init) as StorefrontProfile
-      state.profile = { ...body, updatedAt: now.toISOString() }
+  if (route === LOGO_PATH) {
+    if (method === 'DELETE') {
+      state.profile.logo = null
+      return answer(undefined)
     }
-    return answer(state.profile)
+    if (method === 'PUT') {
+      const body = parseBody(init) as Omit<StorefrontLogo, 'updatedAt'>
+      state.profile.logo = { ...body, updatedAt: now.toISOString() }
+    }
+    return answer({ logo: state.profile.logo ?? null })
   }
   if (route === '/v1/storekit/customers' && method === 'GET') return answer({ items: searchCustomers(state, url.searchParams) })
 
@@ -664,11 +675,11 @@ function searchCustomers(state: DemoState, params: URLSearchParams) {
 }
 
 /** Field's template writes, kept in the demo state. */
-function writeDemoTemplate(state: DemoState, method: string, route: string, document: string | null, init: RequestInit) {
-  const channel = document === 'cancel_fee_sms' ? 'sms' : document === 'cancel_fee_email' ? 'email' : null
-  if (!channel) throw new DemoApiError('document is invalid', 400)
+function writeDemoTemplate(state: DemoState, method: string, route: string, requested: string | null, init: RequestInit) {
+  const channel = requested === 'sms' || requested === 'email' ? requested : null
+  if (!channel) throw new DemoApiError('channel must be email or sms', 400)
   const templates = (state.templates ??= [])
-  const id = route === TEMPLATE_WRITE_PATH ? null : decodeURIComponent(route.slice(TEMPLATE_WRITE_PATH.length + 1))
+  const id = route === TEMPLATES ? null : decodeURIComponent(route.slice(TEMPLATES.length + 1))
   if (method === 'DELETE' && id) {
     const index = templates.findIndex(item => item.id === id && item.channel === channel)
     if (index < 0) throw new DemoApiError('email template not found', 404)

@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  getLogo,
   logoFileError,
   MAX_LOGO_BYTES,
   readLogoFile,
-  storefrontSaveBody,
-  type StorefrontProfile,
+  saveLogo,
 } from './logo'
+
+const { fieldApiJson } = vi.hoisted(() => ({ fieldApiJson: vi.fn() }))
+vi.mock('../api', () => ({ fieldApiJson }))
 
 const logo = {
   filename: 'club.png',
@@ -14,61 +17,29 @@ const logo = {
   updatedAt: '2026-12-07T00:00:00.000Z',
 }
 
-describe('storefrontSaveBody', () => {
-  it('sends back every other profile setting so saving the logo clears nothing', () => {
-    const profile: StorefrontProfile = {
-      displayName: 'サンプルゴルフ場',
-      subName: '本館',
-      tagline: '海の見えるコース',
-      description: '説明',
-      themeColor: '#123456',
-      salesChatTheme: 'navy',
-      reservationAppLayouts: { golf: 'compact' },
-      phoneNumber: '03-0000-0000',
-      address: '東京都',
-      websiteUrl: 'https://example.com',
-      legalName: '株式会社サンプル',
-      representativeName: '山田 太郎',
-      contactEmail: 'info@example.com',
-      legalNotice: '特商法の表記',
-      paymentTheme: 'sunset',
-      logo: null,
-      updatedAt: '2026-12-01T00:00:00Z',
-    }
+describe('saveLogo', () => {
+  afterEach(() => fieldApiJson.mockReset())
 
-    const body = storefrontSaveBody(profile, logo, 'テナント名')
-
-    expect(body).toEqual({
-      displayName: 'サンプルゴルフ場',
-      subName: '本館',
-      tagline: '海の見えるコース',
-      description: '説明',
-      themeColor: '#123456',
-      salesChatTheme: 'navy',
-      reservationAppLayouts: { golf: 'compact' },
-      phoneNumber: '03-0000-0000',
-      address: '東京都',
-      websiteUrl: 'https://example.com',
-      legalName: '株式会社サンプル',
-      representativeName: '山田 太郎',
-      contactEmail: 'info@example.com',
-      legalNotice: '特商法の表記',
-      logo,
-    })
-    // Field rejects unknown fields, and the payment theme has its own endpoint.
-    expect(body).not.toHaveProperty('updatedAt')
-    expect(body).not.toHaveProperty('paymentTheme')
+  it('sends only the logo and returns what Field stored', async () => {
+    const stored = { ...logo, updatedAt: '2026-12-16T00:00:00Z' }
+    fieldApiJson.mockResolvedValue({ logo: stored })
+    expect(await saveLogo(logo)).toEqual(stored)
+    const [path, init] = fieldApiJson.mock.calls[0]!
+    expect(path).toBe('/v1/cancellation-fees/logo')
+    expect(init.method).toBe('PUT')
+    // Field stamps the time and rejects unknown fields.
+    expect(JSON.parse(init.body)).toEqual({ filename: 'club.png', contentType: 'image/png', dataBase64: 'iVBORw0=' })
   })
 
-  it('names a facility that never set up a profile after its tenant', () => {
-    const body = storefrontSaveBody({ displayName: '' }, logo, ' 森のゴルフ場 ')
-    expect(body.displayName).toBe('森のゴルフ場')
-    expect(body).not.toHaveProperty('salesChatTheme')
-    expect(body).not.toHaveProperty('reservationAppLayouts')
+  it('removes the logo', async () => {
+    fieldApiJson.mockResolvedValue(undefined)
+    expect(await saveLogo(null)).toBeNull()
+    expect(fieldApiJson).toHaveBeenCalledWith('/v1/cancellation-fees/logo', { method: 'DELETE' })
   })
 
-  it('clears the logo when asked to remove it', () => {
-    expect(storefrontSaveBody({ displayName: 'A', logo }, null, '').logo).toBeNull()
+  it('reads no logo as null', async () => {
+    fieldApiJson.mockResolvedValue({ logo: null })
+    expect(await getLogo()).toBeNull()
   })
 })
 
