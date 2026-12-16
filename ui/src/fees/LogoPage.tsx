@@ -4,14 +4,13 @@ import { ErrorText, Hint, LoadError, PageHeader, Panel, SuccessText } from '@/co
 import { ApiError } from '../api'
 import { navigate } from '../navigate'
 import {
-  getStorefrontProfile,
+  getLogo,
   logoDataUrl,
   logoFileError,
   readLogoFile,
   saveLogo,
   type LogoFileError,
   type StorefrontLogo,
-  type StorefrontProfile,
 } from './logo'
 
 const FILE_ERRORS: Record<LogoFileError, string> = {
@@ -21,16 +20,17 @@ const FILE_ERRORS: Record<LogoFileError, string> = {
 }
 
 /** The facility logo Field shows at the top right of the fee payment page. */
-export function LogoPage({ tenantName }: { tenantName: string }) {
-  const [profile, setProfile] = useState<StorefrontProfile | null>(null)
+export function LogoPage() {
+  // undefined while loading, null when no logo is saved.
+  const [saved, setSaved] = useState<StorefrontLogo | null | undefined>(undefined)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     setLoadError(null)
-    getStorefrontProfile()
-      .then(value => { if (!cancelled) setProfile(value) })
+    getLogo()
+      .then(value => { if (!cancelled) setSaved(value) })
       .catch(err => { if (!cancelled) setLoadError(err instanceof Error ? err.message : String(err)) })
     return () => { cancelled = true }
   }, [reload])
@@ -45,25 +45,24 @@ export function LogoPage({ tenantName }: { tenantName: string }) {
       <Panel>
         {loadError ? (
           <LoadError message={loadError} onRetry={() => setReload(n => n + 1)} />
-        ) : profile ? (
-          <LogoEditor key={profile.updatedAt ?? 'none'} profile={profile} tenantName={tenantName} onSaved={setProfile} />
+        ) : saved !== undefined ? (
+          <LogoEditor saved={saved} onSaved={setSaved} />
         ) : <p>読み込んでいます…</p>}
       </Panel>
     </section>
   )
 }
 
-function LogoEditor({ profile, tenantName, onSaved }: {
-  profile: StorefrontProfile
-  tenantName: string
-  onSaved: (profile: StorefrontProfile) => void
+function LogoEditor({ saved, onSaved }: {
+  saved: StorefrontLogo | null
+  onSaved: (logo: StorefrontLogo | null) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
-  const [draft, setDraft] = useState<StorefrontLogo | null>(profile.logo ?? null)
+  const [draft, setDraft] = useState<StorefrontLogo | null>(saved)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const changed = (draft?.dataBase64 ?? null) !== (profile.logo?.dataBase64 ?? null)
+  const changed = (draft?.dataBase64 ?? null) !== (saved?.dataBase64 ?? null)
 
   async function pick(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -83,8 +82,9 @@ function LogoEditor({ profile, tenantName, onSaved }: {
     setSaving(true)
     setError(null)
     try {
-      const next = await saveLogo(profile, draft, tenantName)
+      const next = await saveLogo(draft)
       onSaved(next)
+      setDraft(next)
       setDone(draft ? 'ロゴを保存しました。' : 'ロゴを外しました。')
     } catch (reason) {
       setError(reason instanceof ApiError && reason.status === 403

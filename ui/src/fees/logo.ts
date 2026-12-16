@@ -2,14 +2,10 @@ import { fieldApiJson } from '../api'
 
 /**
  * The facility logo Field shows at the top right of the cancellation-fee
- * payment page.
- *
- * Field reads it from the tenant's storefront profile, so that is where it is
- * stored: there is no logo endpoint of its own. The profile is saved whole
- * (`PUT` replaces every field it carries), which is why `saveLogo` sends back
- * everything it read and changes only the logo.
+ * payment page. Field keeps it with the storefront profile; this endpoint
+ * reads and changes the logo alone, with the cancellation-fee permissions.
  */
-export const STOREFRONT_PROFILE_PATH = '/v1/field/storefront-profile'
+export const LOGO_PATH = '/v1/cancellation-fees/logo'
 
 /** Field refuses anything larger; checked here so the operator hears why. */
 export const MAX_LOGO_BYTES = 512 * 1024
@@ -24,84 +20,26 @@ export type StorefrontLogo = {
   updatedAt: string
 }
 
-export type StorefrontProfile = {
-  displayName: string
-  subName?: string | null
-  tagline?: string | null
-  description?: string | null
-  themeColor?: string | null
-  salesChatTheme?: string | null
-  salesChatColor?: string | null
-  salesChatLayout?: string | null
-  salesChatDesign?: string | null
-  paymentTheme?: string | null
-  reservationPageLayout?: string | null
-  reservationAppLayouts?: Record<string, string> | null
-  phoneNumber?: string | null
-  address?: string | null
-  websiteUrl?: string | null
-  legalName?: string | null
-  representativeName?: string | null
-  contactEmail?: string | null
-  legalNotice?: string | null
-  logo?: StorefrontLogo | null
-  updatedAt?: string | null
-}
-
 export type LogoFileError = 'type' | 'size' | 'empty'
 
-export function getStorefrontProfile() {
-  return fieldApiJson<StorefrontProfile>(STOREFRONT_PROFILE_PATH)
+type LogoResponse = { logo?: StorefrontLogo | null }
+
+export async function getLogo() {
+  return (await fieldApiJson<LogoResponse>(LOGO_PATH)).logo ?? null
 }
 
-/**
- * The save body that keeps every other setting as it was.
- *
- * Fields Field keeps when they are left out (themes and layouts) are left out
- * when empty, so a facility that never chose one is not given one. The rest
- * are copied back, because leaving them out would clear them. `displayName` is
- * required by Field; a facility that never set up a profile gets its tenant
- * name, which is also what the payment page already shows as the biller.
- */
-export function storefrontSaveBody(
-  profile: StorefrontProfile,
-  logo: StorefrontLogo | null,
-  fallbackDisplayName: string,
-) {
-  const keepIfSet = <K extends keyof StorefrontProfile>(key: K) =>
-    profile[key] === null || profile[key] === undefined ? {} : { [key]: profile[key] }
-  return {
-    displayName: profile.displayName?.trim() || fallbackDisplayName.trim(),
-    subName: profile.subName ?? null,
-    tagline: profile.tagline ?? null,
-    description: profile.description ?? null,
-    themeColor: profile.themeColor ?? null,
-    ...keepIfSet('salesChatTheme'),
-    ...keepIfSet('salesChatColor'),
-    ...keepIfSet('salesChatLayout'),
-    ...keepIfSet('salesChatDesign'),
-    ...keepIfSet('reservationPageLayout'),
-    ...keepIfSet('reservationAppLayouts'),
-    phoneNumber: profile.phoneNumber ?? null,
-    address: profile.address ?? null,
-    websiteUrl: profile.websiteUrl ?? null,
-    legalName: profile.legalName ?? null,
-    representativeName: profile.representativeName ?? null,
-    contactEmail: profile.contactEmail ?? null,
-    legalNotice: profile.legalNotice ?? null,
-    logo,
+/** Saves the logo, or removes it with `null`. Field stamps the time. */
+export async function saveLogo(logo: StorefrontLogo | null) {
+  if (!logo) {
+    await fieldApiJson<void>(LOGO_PATH, { method: 'DELETE' })
+    return null
   }
-}
-
-export function saveLogo(
-  profile: StorefrontProfile,
-  logo: StorefrontLogo | null,
-  fallbackDisplayName: string,
-) {
-  return fieldApiJson<StorefrontProfile>(STOREFRONT_PROFILE_PATH, {
+  const { filename, contentType, dataBase64 } = logo
+  const saved = await fieldApiJson<LogoResponse>(LOGO_PATH, {
     method: 'PUT',
-    body: JSON.stringify(storefrontSaveBody(profile, logo, fallbackDisplayName)),
+    body: JSON.stringify({ filename, contentType, dataBase64 }),
   })
+  return saved.logo ?? null
 }
 
 /** Why a picked file cannot be used, or null when it can. */

@@ -189,14 +189,6 @@ export function renderSubject(subject: string, values: PreviewValues) {
 
 // --- saving -------------------------------------------------------------------
 
-/**
- * Field saves the cancellation-fee templates with its quotation-email template
- * API, told apart by `?document=`. The yakusoku API lets only these two
- * documents through.
- */
-export const TEMPLATE_WRITE_PATH = '/v1/erp/quotation-email/templates'
-const DOCUMENTS: Record<NotificationChannel, string> = { email: 'cancel_fee_email', sms: 'cancel_fee_sms' }
-
 export const CHANNEL_NAMES: Record<NotificationChannel, string> = { sms: 'SMS', email: 'メール' }
 
 /** The placeholders Field fills in. The last three exist only in email. */
@@ -267,8 +259,8 @@ export async function saveTemplate(id: string | null, draft: TemplateDraft): Pro
     body: draft.body,
     isDefault: draft.isDefault,
   }
-  const query = `?document=${DOCUMENTS[draft.channel]}`
-  const path = id ? `${TEMPLATE_WRITE_PATH}/${encodeURIComponent(id)}${query}` : `${TEMPLATE_WRITE_PATH}${query}`
+  const query = `?channel=${draft.channel}`
+  const path = id ? `${CANCELLATION_FEE_TEMPLATES_PATH}/${encodeURIComponent(id)}${query}` : `${CANCELLATION_FEE_TEMPLATES_PATH}${query}`
   const saved = await fieldApiJson<SavedTemplate>(path, { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) })
   return {
     id: saved.id,
@@ -282,7 +274,7 @@ export async function saveTemplate(id: string | null, draft: TemplateDraft): Pro
 
 export async function deleteTemplate(template: Pick<NotificationTemplate, 'id' | 'channel'>) {
   await fieldApiJson<void>(
-    `${TEMPLATE_WRITE_PATH}/${encodeURIComponent(template.id)}?document=${DOCUMENTS[template.channel]}`,
+    `${CANCELLATION_FEE_TEMPLATES_PATH}/${encodeURIComponent(template.id)}?channel=${template.channel}`,
     { method: 'DELETE' },
   )
 }
