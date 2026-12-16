@@ -82,7 +82,7 @@ export function App() {
           setAuth({
             status: 'selecting',
             profile,
-            message: `URL のテナント（${requested}）には、このアカウントでは入れません。入れるテナントから選んでください。`,
+            message: `URL のテナント（${requested}）は、このアカウントでは入れないか、キャンセル料の権限がありません。使えるテナントから選んでください。`,
           })
         }
         return
@@ -315,7 +315,7 @@ function TenantPicker({ profile, message, onPick, onSignOut }: {
       <h1 className="text-xl font-bold">テナントを選択</h1>
       {message ? <Alert><AlertDescription>{message}</AlertDescription></Alert> : null}
       {profile.tenants.length === 0 ? (
-        <ErrorText>利用できるテナントがありません。TACHYON でテナントへの参加を確認してください。</ErrorText>
+        <ErrorText>キャンセル料を使えるテナントがありません。Field でテナントへの参加とキャンセル料の権限を確認してください。</ErrorText>
       ) : (
         <ul className="grid gap-2">
           {profile.tenants.map(tenant => (
