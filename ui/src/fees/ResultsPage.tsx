@@ -4,19 +4,18 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Textarea } from '@/components/ui/textarea'
-import { ErrorText, Field, Hint, LoadError, Metric, Metrics, PageHeader, Panel, Problems, SuccessText } from '@/components/page'
+import { ErrorText, Field, Hint, LoadError, Metric, Metrics, PageHeader, Panel, SuccessText } from '@/components/page'
 import { ApiError } from '../api'
 import { navigate } from '../navigate'
 import { yen } from './models'
 import {
+  applyDigestChange,
   collectionRate,
   DIGEST_MAX_RECIPIENTS,
-  digestProblems,
+  digestReceivers,
   getDigestSettings,
   getSummary,
   monthLabel,
-  parseRecipients,
   saveDigestSettings,
   sendDigestNow,
   SUMMARY_MONTHS,
@@ -103,8 +102,8 @@ export function MonthlyResultsPage() {
   )
 }
 
-/** Who gets Field's weekly list of unpaid and recently paid fees, and on which day. */
-export function WeeklyEmailPage() {
+/** Whether the signed-in user gets Field's weekly list of unpaid and recently paid fees, and on which day. */
+export function WeeklyEmailPage({ email }: { email: string }) {
   const [settings, setSettings] = useState<DigestSettings | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
@@ -122,32 +121,33 @@ export function WeeklyEmailPage() {
     <section className="mx-auto grid max-w-[760px] gap-4">
       <PageHeader
         title="週次メール"
-        description="決めた曜日に、まだ支払われていない請求と、直近7日に支払われた請求の一覧をメールで送ります。メールの送信は Field が行います。"
+        description="決めた曜日に、まだ支払われていない請求と、直近7日に支払われた請求の一覧を、スタッフにメールで送ります。お客様には届きません。"
         actions={<Button variant="outline" onClick={() => navigate('')}>キャンセル料に戻る</Button>}
       />
       <Panel>
         {loadError ? (
           <LoadError message={loadError} onRetry={() => setReload(n => n + 1)} />
         ) : settings ? (
-          <DigestForm settings={settings} onSaved={setSettings} />
+          <DigestForm me={email.trim().toLowerCase()} settings={settings} onSaved={setSettings} />
         ) : <p>読み込んでいます…</p>}
       </Panel>
     </section>
   )
 }
 
-function DigestForm({ settings, onSaved }: { settings: DigestSettings; onSaved: (settings: DigestSettings) => void }) {
-  const [enabled, setEnabled] = useState(settings.enabled)
+function DigestForm({ me, settings, onSaved }: { me: string; settings: DigestSettings; onSaved: (settings: DigestSettings) => void }) {
+  const receivers = digestReceivers(settings)
+  const receiving = me !== '' && receivers.includes(me)
+  const [receive, setReceive] = useState(receiving)
   const [weekday, setWeekday] = useState(settings.weekday)
-  const [recipientsText, setRecipientsText] = useState(settings.recipients.join('\n'))
-  const [touched, setTouched] = useState(false)
+  const [removed, setRemoved] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
+  const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
 
-  const [sending, setSending] = useState(false)
-  const unsaved = enabled !== settings.enabled || weekday !== settings.weekday
-    || recipientsText.trim() !== settings.recipients.join('\n')
+  const others = receivers.filter(address => address !== me && !removed.includes(address))
+  const unsaved = receive !== receiving || weekday !== settings.weekday || removed.length > 0
 
   async function sendNow() {
     setDone(null)
@@ -171,21 +171,24 @@ function DigestForm({ settings, onSaved }: { settings: DigestSettings; onSaved: 
     }
   }
 
-  const draft: DigestSettings = { enabled, weekday, recipients: parseRecipients(recipientsText) }
-  const problems = digestProblems(draft)
-
   async function save() {
-    setTouched(true)
     setDone(null)
-    if (problems.length > 0) return
-    setSaving(true)
     setError(null)
+    setSaving(true)
     try {
-      const saved = await saveDigestSettings(draft)
+      // Everyone saves the same list: start from what it is now, not from when this page opened.
+      const next = applyDigestChange(await getDigestSettings(), {
+        me, receive, removed, weekday: weekday === settings.weekday ? undefined : weekday,
+      })
+      if (next.recipients.length > DIGEST_MAX_RECIPIENTS) {
+        setError(`受け取れるのは ${DIGEST_MAX_RECIPIENTS} 人までです。ほかの人を外してから保存してください。`)
+        return
+      }
+      const saved = await saveDigestSettings(next)
       onSaved(saved)
-      setRecipientsText(saved.recipients.join('\n'))
-      setTouched(false)
-      setDone(saved.enabled ? '保存しました。次の送る日から届きます。' : '保存しました。週次メールは送りません。')
+      setWeekday(saved.weekday)
+      setRemoved([])
+      setDone(receive ? '保存しました。次の送る日から届きます。' : '保存しました。あなたには届きません。')
     } catch (reason) {
       setError(reason instanceof ApiError && reason.status === 403
         ? 'このアカウントには週次メールの設定を変える権限がありません。管理者に頼んでください。'
@@ -198,13 +201,15 @@ function DigestForm({ settings, onSaved }: { settings: DigestSettings; onSaved: 
   return (
     <div className="grid gap-4">
       <div className="flex items-start gap-3">
-        <Checkbox id="digest-enabled" checked={enabled} onCheckedChange={value => { setEnabled(value === true); setDone(null) }} />
-        <Label htmlFor="digest-enabled" className="grid gap-1">
-          <strong>週次メールを送る</strong>
-          <span className="font-normal text-muted-foreground">はじめは送らない設定です。</span>
+        <Checkbox id="digest-receive" disabled={me === ''} checked={receive} onCheckedChange={value => { setReceive(value === true); setDone(null) }} />
+        <Label htmlFor="digest-receive" className="grid gap-1">
+          <strong>自分に届ける</strong>
+          <span className="font-normal text-muted-foreground">
+            {me || 'このアカウントにはメールアドレスがないため、受け取れません。'}
+          </span>
         </Label>
       </div>
-      <Field label="送る曜日" htmlFor="digest-weekday" hint="日本時間の朝9時ごろに送ります。">
+      <Field label="送る曜日" htmlFor="digest-weekday" hint="日本時間の朝9時ごろに送ります。曜日は、受け取る人全員で同じです。">
         <Select
           items={WEEKDAYS.map(day => ({ label: day.label, value: String(day.value) }))}
           value={String(weekday)}
@@ -216,34 +221,44 @@ function DigestForm({ settings, onSaved }: { settings: DigestSettings; onSaved: 
           </SelectContent>
         </Select>
       </Field>
-      <Field label="送り先のメールアドレス" htmlFor="digest-recipients" hint={`1 行に 1 件、${DIGEST_MAX_RECIPIENTS} 件まで入れられます。`}>
-        <Textarea
-          id="digest-recipients"
-          rows={4}
-          placeholder={'front@example.com\nkeiri@example.com'}
-          value={recipientsText}
-          onChange={e => { setRecipientsText(e.target.value); setDone(null) }}
-        />
-      </Field>
-      {touched && problems.length > 0 ? <Problems problems={problems} /> : null}
+      {others.length > 0 ? (
+        <div className="grid gap-2">
+          <strong className="text-sm">ほかに受け取っている人</strong>
+          <ul className="grid gap-1">
+            {others.map(address => (
+              <li key={address} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="break-all">{address}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`${address} を外す`}
+                  onClick={() => { setRemoved(list => [...list, address]); setDone(null) }}
+                >
+                  外す
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
       {done ? <SuccessText>{done}</SuccessText> : null}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={saving} onClick={() => void save()}>{saving ? '保存しています…' : '保存する'}</Button>
+        <Button disabled={saving || !unsaved} onClick={() => void save()}>{saving ? '保存しています…' : '保存する'}</Button>
         <Button
           variant="outline"
-          disabled={sending || saving || unsaved || settings.recipients.length === 0}
+          disabled={sending || saving || unsaved || receivers.length === 0}
           onClick={() => void sendNow()}
         >
           {sending ? '送っています…' : '今すぐ送る'}
         </Button>
       </div>
       <Hint>
-        {settings.recipients.length === 0
-          ? '送り先を保存すると、今週の内容をすぐに送れます。'
-          : unsaved
-            ? '変更を保存してから送れます。'
-            : '保存した送り先に、今週の内容をすぐに送ります。決めた曜日の送信はそのまま届きます。'}
+        {unsaved
+          ? '変更を保存してから送れます。'
+          : receivers.length === 0
+            ? '「自分に届ける」を保存すると、今週の内容をすぐに送れます。'
+            : `受け取っている ${receivers.length} 人に、今週の内容をすぐに送ります。決めた曜日の送信はそのまま届きます。`}
       </Hint>
     </div>
   )

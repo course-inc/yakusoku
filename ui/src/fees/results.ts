@@ -107,32 +107,28 @@ export function totalOf(months: MonthSummary[]) {
   )
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-/**
- * Recipients typed one per line (commas and spaces also split), lower-cased
- * and without repeats, the way Field stores them.
- */
-export function parseRecipients(text: string) {
-  const recipients: string[] = []
-  for (const raw of text.split(/[\s,、;]+/)) {
-    const address = raw.trim().toLowerCase()
-    if (address && !recipients.includes(address)) recipients.push(address)
-  }
-  return recipients
+/** Who gets the email now. Addresses kept while it is off get nothing. */
+export function digestReceivers(settings: DigestSettings) {
+  return settings.enabled ? settings.recipients : []
 }
 
-/** What stops a save, in the words the screen shows. Field checks the same again. */
-export function digestProblems(settings: DigestSettings) {
-  const problems: string[] = []
-  const invalid = settings.recipients.filter(address => !EMAIL.test(address))
-  if (invalid.length > 0) problems.push(`メールアドレスの形になっていません: ${invalid.join(', ')}`)
-  if (settings.recipients.length > DIGEST_MAX_RECIPIENTS) {
-    problems.push(`送り先は ${DIGEST_MAX_RECIPIENTS} 件までです。`)
-  }
-  if (settings.enabled && settings.recipients.length === 0) {
-    problems.push('週次メールを送るには、送り先を 1 件以上入れてください。')
-  }
-  if (!WEEKDAYS.some(day => day.value === settings.weekday)) problems.push('曜日を選んでください。')
-  return problems
+export type DigestChange = {
+  /** The signed-in user's address. */
+  me: string
+  receive: boolean
+  /** Other people to stop sending to. */
+  removed: string[]
+  /** Only when the user picked another day. */
+  weekday?: number
+}
+
+/**
+ * The settings to save for one user's choice. Everyone else who gets the email
+ * keeps getting it, and it is on as long as someone does.
+ */
+export function applyDigestChange(latest: DigestSettings, change: DigestChange): DigestSettings {
+  const me = change.me.trim().toLowerCase()
+  const recipients = digestReceivers(latest).filter(address => address !== me && !change.removed.includes(address))
+  if (change.receive && me) recipients.push(me)
+  return { enabled: recipients.length > 0, recipients, weekday: change.weekday ?? latest.weekday }
 }

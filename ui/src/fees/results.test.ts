@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyDigestChange,
   collectionRate,
-  digestProblems,
+  digestReceivers,
   monthLabel,
-  parseRecipients,
   totalOf,
   type MonthSummary,
 } from './results'
@@ -58,41 +58,35 @@ describe('totalOf', () => {
   })
 })
 
-describe('parseRecipients', () => {
-  it('splits lines, commas and spaces, lower-cases and drops repeats', () => {
-    expect(parseRecipients('Front@Example.com\nkeiri@example.com, front@example.com  \n\n')).toEqual([
-      'front@example.com',
-      'keiri@example.com',
-    ])
+describe('applyDigestChange', () => {
+  const on = { enabled: true, recipients: ['keiri@example.com'], weekday: 1 }
+
+  it('adds the signed-in user and keeps everyone else', () => {
+    expect(applyDigestChange(on, { me: 'Front@Example.com', receive: true, removed: [] })).toEqual({
+      enabled: true, recipients: ['keiri@example.com', 'front@example.com'], weekday: 1,
+    })
   })
 
-  it('is empty for an empty box', () => {
-    expect(parseRecipients('  \n ')).toEqual([])
-  })
-})
-
-describe('digestProblems', () => {
-  it('accepts a turned-off email with nobody to send to', () => {
-    expect(digestProblems({ enabled: false, recipients: [], weekday: 1 })).toEqual([])
+  it('does not add the same user twice', () => {
+    expect(applyDigestChange(on, { me: 'keiri@example.com', receive: true, removed: [], weekday: 3 })).toEqual({
+      enabled: true, recipients: ['keiri@example.com'], weekday: 3,
+    })
   })
 
-  it('needs a recipient to turn the email on', () => {
-    expect(digestProblems({ enabled: true, recipients: [], weekday: 1 })).toEqual([
-      '週次メールを送るには、送り先を 1 件以上入れてください。',
-    ])
+  it('stops only the signed-in user while someone else gets it', () => {
+    const both = { ...on, recipients: ['front@example.com', 'keiri@example.com'] }
+    expect(applyDigestChange(both, { me: 'front@example.com', receive: false, removed: [] })).toEqual(on)
   })
 
-  it('names addresses that are not email addresses', () => {
-    expect(digestProblems({ enabled: true, recipients: ['front@example.com', 'keiri'], weekday: 1 })).toEqual([
-      'メールアドレスの形になっていません: keiri',
-    ])
+  it('turns the email off when nobody is left', () => {
+    expect(applyDigestChange(on, { me: 'front@example.com', receive: false, removed: ['keiri@example.com'] })).toEqual({
+      enabled: false, recipients: [], weekday: 1,
+    })
   })
 
-  it('refuses more than ten recipients and an unknown day', () => {
-    const recipients = Array.from({ length: 11 }, (_, index) => `user${index}@example.com`)
-    expect(digestProblems({ enabled: true, recipients, weekday: 8 })).toEqual([
-      '送り先は 10 件までです。',
-      '曜日を選んでください。',
-    ])
+  it('does not start sending to addresses kept while the email was off', () => {
+    const off = { ...on, enabled: false }
+    expect(digestReceivers(off)).toEqual([])
+    expect(applyDigestChange(off, { me: 'front@example.com', receive: true, removed: [] }).recipients).toEqual(['front@example.com'])
   })
 })

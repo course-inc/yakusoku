@@ -16,7 +16,7 @@ import type { DigestSettings, FeeSummary, MonthSummary } from '../fees/results'
 import type { StorefrontProfile } from '../fees/logo'
 
 export const DEMO_TENANT = { id: 'demo', name: 'デモ ゴルフ倶楽部', platformId: 'demo' } as const
-export const DEMO_USER = { id: 'demo', name: 'デモ担当者', email: null }
+export const DEMO_USER = { id: 'demo', name: 'デモ担当者', email: 'demo@example.com' }
 
 export type DemoMessage = {
   id: string
@@ -186,7 +186,7 @@ export function seedState(now = new Date(), origin = demoOrigin()): DemoState {
     wording: {},
     outbox: [],
     keys: {},
-    digest: { enabled: true, recipients: ['manager@example.com'], weekday: 1 },
+    digest: { enabled: true, recipients: [DEMO_USER.email], weekday: 1 },
     profile: {
       displayName: DEMO_TENANT.name,
       phoneNumber: '0120-000-000',
