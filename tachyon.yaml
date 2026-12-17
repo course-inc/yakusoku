@@ -76,6 +76,12 @@ spec:
         from: support@yakusoku.txfield.com
         fromName: yakusoku
       envVars:
+        # 自動メールの送信キー（yakusoku-api のサービスアカウント、送信の権限だけ）
+        - name: TACHYON_EMAIL_API_KEY
+          type: credential
+          target: production
+          valueFrom:
+            secret: yakusoku-api/TACHYON_EMAIL_API_KEY
         - name: OIDC_ISSUER_URL
           value: https://cognito-idp.ap-northeast-1.amazonaws.com/ap-northeast-1_8Ga4bK5M4
         - name: EXPECTED_AUDIENCE
