@@ -470,7 +470,7 @@ export function weeklyDigestPreview(state: DemoState, now = new Date()) {
       ? ['入金がない請求', ...unpaid.map(fee =>
         `・${fee.invoiceNumber}　${fee.clientName ?? ''}様　${yenText(fee.totalAmount)}　期限 ${japaneseDate(fee.dueDate)}${fee.dueDate < businessDate ? '（期限超過）' : ''}`), '']
       : []),
-    'このメールは TACHYON Field から毎週お送りしています。',
+    'このメールは、キャンセル料の「週次メール」の設定から送っています。',
   ]
   return { subject: `【${state.profile.displayName}】キャンセル料 今週のご案内状況`, body: lines.join('\n') }
 }

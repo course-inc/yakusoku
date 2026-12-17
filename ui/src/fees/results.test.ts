@@ -1,12 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fieldApiJson } from '../api'
 import {
   applyDigestChange,
   collectionRate,
   digestReceivers,
   monthLabel,
+  saveDigestSettings,
   totalOf,
   type MonthSummary,
 } from './results'
+
+vi.mock('../api', () => ({ fieldApiJson: vi.fn() }))
+
+afterEach(() => vi.clearAllMocks())
 
 const month = (values: Partial<MonthSummary>): MonthSummary => ({
   month: '2026-12',
@@ -54,6 +60,17 @@ describe('totalOf', () => {
       collectedAmount: 8000,
       unpaidCount: 1,
       unpaidAmount: 5000,
+    })
+  })
+})
+
+describe('saveDigestSettings', () => {
+  it('has the email link to yakusoku', () => {
+    saveDigestSettings({ enabled: true, recipients: ['keiri@example.com'], weekday: 1 })
+    const [path, init] = vi.mocked(fieldApiJson).mock.calls[0]!
+    expect(path).toBe('/v1/cancellation-fees/digest-settings')
+    expect(JSON.parse(String(init?.body))).toEqual({
+      enabled: true, recipients: ['keiri@example.com'], weekday: 1, linkApp: 'yakusoku',
     })
   })
 })

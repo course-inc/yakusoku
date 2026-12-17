@@ -58,6 +58,7 @@ export function getDigestSettings() {
   return fieldApiJson<DigestSettings>(DIGEST_SETTINGS_PATH)
 }
 
+/** Field makes the email. Saving from here has it link to yakusoku's list instead of Field's. */
 export function saveDigestSettings(settings: DigestSettings) {
   return fieldApiJson<DigestSettings>(DIGEST_SETTINGS_PATH, {
     method: 'PUT',
@@ -65,6 +66,7 @@ export function saveDigestSettings(settings: DigestSettings) {
       enabled: settings.enabled,
       recipients: settings.recipients,
       weekday: settings.weekday,
+      linkApp: 'yakusoku',
     }),
   })
 }
