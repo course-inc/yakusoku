@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { ErrorText, Hint, LoadError, PageHeader, Panel, SuccessText } from '@/components/page'
 import { ApiError } from '../api'
-import { navigate } from '../navigate'
 import {
   getLogo,
   logoDataUrl,
@@ -40,7 +39,6 @@ export function LogoPage() {
       <PageHeader
         title="支払いページのロゴ"
         description="キャンセル料の支払いページの右上に出す、施設のロゴです。お客様がどこからの請求かをひと目でわかるようにします。"
-        actions={<Button variant="outline" onClick={() => navigate('')}>キャンセル料に戻る</Button>}
       />
       <Panel>
         {loadError ? (

@@ -143,15 +143,7 @@ export function FeeListPage() {
       <PageHeader
         title="キャンセル料"
         description="キャンセル料の請求を作って送り、入金を確認します。"
-        actions={(
-          <>
-            <Button variant="outline" onClick={() => navigate('results')}>月次実績</Button>
-            <Button variant="outline" onClick={() => navigate('weekly-email')}>週次メール</Button>
-            <Button variant="outline" onClick={() => navigate('templates')}>文面の雛形</Button>
-            <Button variant="outline" onClick={() => navigate('payment-page')}>支払いページのロゴ</Button>
-            <Button onClick={() => navigate('new')}>請求を作る</Button>
-          </>
-        )}
+        actions={<Button onClick={() => navigate('new')}>請求を作る</Button>}
       />
       <Metrics>
         <Metric label="表示中" value={`${summary.count} 件`} />
