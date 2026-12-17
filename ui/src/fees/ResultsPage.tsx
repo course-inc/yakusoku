@@ -6,7 +6,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorText, Field, Hint, LoadError, Metric, Metrics, PageHeader, Panel, SuccessText } from '@/components/page'
 import { ApiError } from '../api'
-import { navigate } from '../navigate'
 import { yen } from './models'
 import {
   applyDigestChange,
@@ -55,7 +54,6 @@ export function MonthlyResultsPage() {
       <PageHeader
         title="月次実績"
         description="請求を送った月ごとに、何件・いくら請求して、いくら回収できたかです。取り消した請求は数えません。"
-        actions={<Button variant="outline" onClick={() => navigate('')}>キャンセル料に戻る</Button>}
       />
       {error ? (
         <LoadError message={error} onRetry={() => setReload(n => n + 1)} />
@@ -122,7 +120,6 @@ export function WeeklyEmailPage({ email }: { email: string }) {
       <PageHeader
         title="週次メール"
         description="決めた曜日に、まだ支払われていない請求と、直近7日に支払われた請求の一覧を、スタッフにメールで送ります。お客様には届きません。"
-        actions={<Button variant="outline" onClick={() => navigate('')}>キャンセル料に戻る</Button>}
       />
       <Panel>
         {loadError ? (

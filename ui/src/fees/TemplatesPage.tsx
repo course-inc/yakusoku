@@ -8,7 +8,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { ConfirmButton, ErrorText, Field, LoadError, MessageBox, PageHeader, Panel, PanelTitle, Problems, SuccessText } from '@/components/page'
 import { cn } from '@/lib/utils'
 import { ApiError } from '../api'
-import { navigate } from '../navigate'
 import {
   CHANNEL_NAMES,
   deleteTemplate,
@@ -93,7 +92,6 @@ export function TemplatesPage() {
       <PageHeader
         title="文面の雛形"
         description="請求を送るときの SMS とメールの文面を、雛形として追加・変更できます。雛形は Field に保存され、請求を作る画面で選べます。"
-        actions={<Button variant="outline" onClick={() => navigate('')}>キャンセル料に戻る</Button>}
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Tabs value={channel} onValueChange={value => switchChannel(value as NotificationChannel)}>

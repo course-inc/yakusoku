@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { AppShell } from '@/components/app-sidebar'
 import { Centered, ErrorText, Field } from '@/components/page'
 import { configureApi } from './api'
 import {
@@ -23,7 +24,7 @@ import { LogoPage } from './fees/LogoPage'
 import { FeeDetailPage, FeeListPage, NewFeePage } from './fees/pages'
 import { MonthlyResultsPage, WeeklyEmailPage } from './fees/ResultsPage'
 import { TemplatesPage } from './fees/TemplatesPage'
-import { currentRoute, migrateHashRoute, navigate, onRouteChange, routePath, setRouteTenant, urlTenantId } from './navigate'
+import { currentRoute, migrateHashRoute, navigate, onRouteChange, setRouteTenant, urlTenantId } from './navigate'
 
 type AuthState =
   | { status: 'booting' }
@@ -195,31 +196,17 @@ export function App() {
     )
   }
 
+  const demo = isDemo() || isLiveDemo()
   return (
-    <div className="min-h-screen">
-      <header className="screen-only flex flex-wrap items-center gap-3 border-b bg-card px-4 py-2.5">
-        <a
-          href={routePath('')}
-          className="font-bold text-foreground no-underline"
-          onClick={event => {
-            event.preventDefault()
-            navigate('')
-          }}
-        >
-          キャンセル料
-        </a>
-        <span className="text-muted-foreground">{auth.tenant.name}</span>
-        {isDemo() || isLiveDemo() ? <Badge variant="outline">デモ</Badge> : null}
-        <span className="flex-1" />
-        {auth.profile.tenants.length > 1 ? (
-          <Button variant="ghost" size="sm" onClick={() => setAuth({ status: 'selecting', profile: auth.profile })}>
-            テナント切替
-          </Button>
-        ) : null}
-        <span className="text-sm text-muted-foreground">{auth.profile.user.name}</span>
-        <Button variant="ghost" size="sm" onClick={signOut}>{isDemo() || isLiveDemo() ? 'デモを終わる' : 'ログアウト'}</Button>
-      </header>
-      {isDemo() ? (
+    <AppShell
+      route={route}
+      tenantName={auth.tenant.name}
+      userName={auth.profile.user.name}
+      demo={demo}
+      showOutbox={isDemo()}
+      onSwitchTenant={auth.profile.tenants.length > 1 ? () => setAuth({ status: 'selecting', profile: auth.profile }) : undefined}
+      onSignOut={signOut}
+      banner={isDemo() ? (
         <DemoBanner
           onReset={() => {
             resetDemo()
@@ -231,7 +218,8 @@ export function App() {
       ) : isLiveDemo() ? (
         <LiveDemoBanner onExit={signOut} />
       ) : null}
-      <main className="mx-auto max-w-[960px] px-4 py-6 print:max-w-none print:p-0" key={`${auth.tenant.id}:${demoEpoch}`}>
+    >
+      <main className="mx-auto w-full max-w-[960px] px-4 py-6 print:max-w-none print:p-0" key={`${auth.tenant.id}:${demoEpoch}`}>
         {route === 'new' ? <NewFeePage tenant={auth.tenant} />
           : route === 'payment-page' ? <LogoPage />
           : route === 'results' ? <MonthlyResultsPage />
@@ -241,7 +229,7 @@ export function App() {
           : route.startsWith('fees/') ? <FeeDetailPage key={route} id={decodeURIComponent(route.slice('fees/'.length))} tenant={auth.tenant} />
           : <FeeListPage />}
       </main>
-    </div>
+    </AppShell>
   )
 }
 
