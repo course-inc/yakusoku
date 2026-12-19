@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { BarChart3, FilePlus2, FileText, Image, List, LogOut, Mail, MessagesSquare, Repeat } from 'lucide-react'
+import { BarChart3, BookOpen, ExternalLink, FilePlus2, FileText, Image, List, LogOut, Mail, MessagesSquare, Repeat } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import {
   Sidebar,
@@ -32,6 +32,8 @@ const SETTINGS: Item[] = [
   { route: 'templates', label: '文面の雛形', icon: <FileText />, active: route => route === 'templates' },
   { route: 'payment-page', label: '支払いページのロゴ', icon: <Image />, active: route => route === 'payment-page' },
 ]
+
+const USER_GUIDE_URL = 'https://planetlibrary.txcloud.app/public/course/yakusoku_user_guide'
 
 const DEMO_OUTBOX: Item = {
   route: 'demo/outbox',
@@ -79,6 +81,13 @@ export function AppShell({ route, tenantName, userName, demo, showOutbox, onSwit
         <SidebarFooter>
           <p className="truncate px-2 text-sm text-muted-foreground">{userName}</p>
           <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton render={<a href={USER_GUIDE_URL} target="_blank" rel="noreferrer" />}>
+                <BookOpen />
+                <span>ユーザーガイド</span>
+                <ExternalLink className="ml-auto" />
+              </SidebarMenuButton>
+            </SidebarMenuItem>
             {onSwitchTenant ? (
               <SidebarMenuItem>
                 <SidebarMenuButton onClick={onSwitchTenant}><Repeat />テナント切替</SidebarMenuButton>
