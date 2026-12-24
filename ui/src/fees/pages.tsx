@@ -142,7 +142,7 @@ export function FeeListPage() {
     <section className="grid gap-4">
       <PageHeader
         title="キャンセル料"
-        description="予約を台帳で取り消したら、その場で請求を1件作って送ります。ここでは入金を確認します。"
+        description="キャンセル料の請求を作って送ります。入金もここで確認できます。"
         actions={<Button onClick={() => navigate('new')}>請求を作る</Button>}
       />
       <Metrics>
@@ -174,7 +174,7 @@ export function FeeListPage() {
         : visible.length === 0 ? (
           <div className="rounded-lg border border-dashed bg-card p-7 text-center">
             <strong>キャンセル料の請求はありません</strong>
-            <p className="mt-1.5 text-sm text-muted-foreground">予約を台帳で取り消したら、「請求を作る」から1件作ります。作った請求はここに出ます。</p>
+            <p className="mt-1.5 text-sm text-muted-foreground">請求を作ると、ここに出ます。</p>
           </div>
         ) : (
           <div className="rounded-lg border bg-card">
