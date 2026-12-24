@@ -142,7 +142,7 @@ export function FeeListPage() {
     <section className="grid gap-4">
       <PageHeader
         title="キャンセル料"
-        description="キャンセル料の請求を作って送り、入金を確認します。"
+        description="予約を台帳で取り消したら、その場で請求を1件作って送ります。ここでは入金を確認します。"
         actions={<Button onClick={() => navigate('new')}>請求を作る</Button>}
       />
       <Metrics>
@@ -174,15 +174,14 @@ export function FeeListPage() {
         : visible.length === 0 ? (
           <div className="rounded-lg border border-dashed bg-card p-7 text-center">
             <strong>キャンセル料の請求はありません</strong>
-            <p className="mt-1.5 text-sm text-muted-foreground">請求を作ると、ここに出ます。</p>
+            <p className="mt-1.5 text-sm text-muted-foreground">予約を台帳で取り消したら、「請求を作る」から1件作ります。作った請求はここに出ます。</p>
           </div>
         ) : (
           <div className="rounded-lg border bg-card">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="px-3">請求番号</TableHead>
-                  <TableHead className="px-3">請求先</TableHead>
+                  <TableHead className="px-3">請求先・請求番号</TableHead>
                   <TableHead className={cn('px-3', WIDE_ONLY)}>状態</TableHead>
                   <TableHead className="px-3">支払い期限</TableHead>
                   <TableHead className={cn('px-3 text-right', WIDE_ONLY)}>請求額</TableHead>
@@ -191,8 +190,10 @@ export function FeeListPage() {
               <TableBody>
                 {visible.map(item => (
                   <TableRow key={item.id} className="cursor-pointer" onClick={() => navigate(`fees/${encodeURIComponent(item.id)}`)}>
-                    <TableCell className="px-3 py-2.5 font-semibold">{item.invoiceNumber}</TableCell>
-                    <TableCell className="px-3 py-2.5 whitespace-normal">{item.clientName ?? item.billTo?.snapshot?.name ?? item.clientId ?? '—'}</TableCell>
+                    <TableCell className="px-3 py-2.5 whitespace-normal">
+                      <span className="block font-semibold">{item.clientName ?? item.billTo?.snapshot?.name ?? item.clientId ?? '—'}</span>
+                      <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.invoiceNumber}</span>
+                    </TableCell>
                     <TableCell className={cn('px-3 py-2.5', WIDE_ONLY)}><StatusBadge status={item.status} /></TableCell>
                     <TableCell className="px-3 py-2.5">{item.dueDate.slice(0, 10)}</TableCell>
                     <TableCell className={cn('px-3 py-2.5 text-right tabular-nums', WIDE_ONLY)}>{yen(item.totalAmount, item.currency)}</TableCell>
@@ -543,8 +544,8 @@ export function NewFeePage({ tenant }: { tenant: AuthTenant }) {
               <p className="text-sm text-muted-foreground">対象・金額・理由を、記録と同じにします。</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="対象の予約・注文" htmlFor="fee-reference">
-                <Input id="fee-reference" placeholder="RSV-1001 / ORD-1001" value={input.reference} onChange={e => update('reference', e.target.value)} />
+              <Field label="対象の予約・注文（任意）" htmlFor="fee-reference">
+                <Input id="fee-reference" placeholder="12/20 8:00 スタート 4名" value={input.reference} onChange={e => update('reference', e.target.value)} />
               </Field>
               <Field label="キャンセル料（円）" htmlFor="fee-amount">
                 <Input id="fee-amount" type="number" min={0} step={1} required value={input.amount} onChange={e => update('amount', Number(e.target.value))} />
