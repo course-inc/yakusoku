@@ -1,4 +1,11 @@
-import { authenticateWithCognito, refreshCognitoTokens } from './cognito'
+import {
+  authenticateWithCognito,
+  type CognitoPasswordResult,
+  CognitoRequestError,
+  type LoginChallenge,
+  refreshCognitoTokens,
+  respondToChallenge,
+} from './cognito'
 
 export type AuthUser = { id: string; name: string; email?: string | null }
 export type AuthTenant = { id: string; name: string; platformId: string }
@@ -35,7 +42,7 @@ export function isDevelopmentAuth() {
 function cognitoConfig() {
   const clientId = import.meta.env.VITE_COGNITO_CLIENT_ID?.trim()
   if (!clientId) {
-    throw new Error('VITE_COGNITO_CLIENT_ID が設定されていません。ui/.env.local を確認してください。')
+    throw new CognitoRequestError('現在ログインできません。管理者にお問い合わせください。', 'MissingClientId')
   }
   const region = import.meta.env.VITE_COGNITO_REGION?.trim() || 'ap-northeast-1'
   return { clientId, endpoint: `https://cognito-idp.${region}.amazonaws.com/` }
@@ -93,11 +100,18 @@ class Session {
 
   async signIn(username: string, password: string) {
     const { clientId, endpoint } = cognitoConfig()
-    const result = await authenticateWithCognito(endpoint, clientId, username, password)
-    if (result.status === 'new_password_required') {
-      throw new Error('初回ログインのパスワード変更が必要です。TACHYON の画面で変更してから再度ログインしてください。')
-    }
+    return this.finishSignIn(await authenticateWithCognito(endpoint, clientId, username, password))
+  }
+
+  async confirmSignIn(challenge: LoginChallenge, answer: string) {
+    const { clientId, endpoint } = cognitoConfig()
+    return this.finishSignIn(await respondToChallenge(endpoint, clientId, challenge, answer))
+  }
+
+  private finishSignIn(result: CognitoPasswordResult): LoginChallenge | null {
+    if (result.status === 'challenge') return result.challenge
     this.accept(result.tokens.accessToken, result.tokens.expiresIn, result.tokens.refreshToken)
+    return null
   }
 
   /**
@@ -199,7 +213,7 @@ export async function loadProfile(): Promise<Profile> {
     response = await fetchProfile(refreshed)
     if (response.status === 401) throw new UnauthorizedError()
   }
-  if (!response.ok) throw new Error(`ログイン情報を取得できませんでした (${response.status})`)
+  if (!response.ok) throw new Error('ログイン情報を取得できませんでした。')
   return await response.json() as Profile
 }
 
