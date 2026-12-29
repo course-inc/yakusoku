@@ -25,10 +25,8 @@ export function smsPartCount(text: string) {
 /**
  * The wording of the cancellation-fee SMS and email.
  *
- * Templates are saved on Field's settings screen; this screen only picks one.
- * Field ships no built-in ones over the API, so the defaults below are the
- * same text Field's own editor offers when nothing is saved, and a saved
- * template of the same name takes its place.
+ * Field stores the facility's saved templates. Yakusoku supplies the defaults
+ * below unless a saved template of the same name takes its place.
  */
 export type NotificationChannel = 'sms' | 'email'
 
@@ -70,13 +68,6 @@ export const BUILTIN_TEMPLATES: readonly NotificationTemplate[] = [
     name: '支払期限のご案内',
     subject: '',
     body: '{company}\nキャンセル料 {amount}円のお支払い期限は{dueDate}です。\n{url}',
-  },
-  {
-    id: 'sms-short',
-    channel: 'sms',
-    name: '短文',
-    subject: '',
-    body: 'キャンセル料\n{url}',
   },
   {
     id: 'email-initial',

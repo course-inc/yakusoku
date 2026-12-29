@@ -30,14 +30,18 @@ const standIns = { invoiceNumber: '（発行時）', contact: 'サンプルゴ�
 describe('mergeTemplates', () => {
   it('lists the built-in wordings, then the saved ones', () => {
     const merged = mergeTemplates('sms', [saved({})])
-    expect(merged.map(template => template.name)).toEqual(['初回のご案内', '支払期限のご案内', '短文', '雨天中止'])
+    expect(merged.map(template => template.name)).toEqual(['初回のご案内', '支払期限のご案内', '雨天中止'])
   })
 
   it('lets a saved template replace the built-in one of the same name', () => {
-    const merged = mergeTemplates('sms', [saved({ name: '短文', body: '直した短文\n{url}' })])
-    expect(merged.filter(template => template.name === '短文')).toEqual([
-      expect.objectContaining({ id: 'tpl_1', body: '直した短文\n{url}' }),
-    ])
+    const custom = saved({ name: '初回のご案内' })
+    const merged = mergeTemplates('sms', [custom])
+    expect(merged.filter(template => template.name === custom.name)).toEqual([custom])
+  })
+
+  it('keeps a facility’s own template even if it is named 短文', () => {
+    const custom = saved({ name: '短文', isDefault: true })
+    expect(initialTemplate(mergeTemplates('sms', [custom]))).toEqual(custom)
   })
 
   it('starts on the saved default when the facility set one', () => {
