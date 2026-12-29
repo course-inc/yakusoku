@@ -1,14 +1,12 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AppShell } from '@/components/app-sidebar'
-import { Centered, ErrorText, Field } from '@/components/page'
+import { Centered, ErrorText } from '@/components/page'
 import { configureApi } from './api'
+import { LoginScreen } from './auth/LoginScreen'
 import {
-  isDevelopmentAuth,
   loadProfile,
   rememberedTenantId,
   rememberTenantId,
@@ -70,6 +68,7 @@ export function App() {
       setAuth({ status: 'anonymous' })
       return
     }
+    setAuth({ status: 'booting' })
     try {
       const profile = await loadProfile()
       // A link names its tenant: open on it, or say this account is not in it.
@@ -95,7 +94,7 @@ export function App() {
       else setAuth({ status: 'selecting', profile })
     } catch (error) {
       if (error instanceof UnauthorizedError) expire()
-      else setAuth({ status: 'error', message: error instanceof Error ? error.message : String(error) })
+      else setAuth({ status: 'error', message: 'アカウント情報を読み込めませんでした。通信環境を確認して、もう一度お試しください。' })
     }
   }, [expire])
 
@@ -230,65 +229,6 @@ export function App() {
           : <FeeListPage />}
       </main>
     </AppShell>
-  )
-}
-
-function LoginScreen({ message, onSignedIn, onDemo }: {
-  message?: string
-  onSignedIn: () => Promise<void>
-  onDemo: () => void
-}) {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      await session.signIn(username.trim(), password)
-      await onSignedIn()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-      setBusy(false)
-    }
-  }
-
-  if (isDevelopmentAuth()) {
-    return (
-      <Centered>
-        <h1 className="text-xl font-bold">開発モード</h1>
-        <p className="text-sm">VITE_AUTH_MODE=development です。固定 bearer で API に接続します。</p>
-        <Button onClick={() => void onSignedIn()}>続ける</Button>
-      </Centered>
-    )
-  }
-
-  return (
-    <Centered>
-      <div className="space-y-1">
-        <h1 className="text-xl font-bold">ログイン</h1>
-        <p className="text-sm text-muted-foreground">TACHYON のアカウントでログインします。</p>
-      </div>
-      {message ? <Alert variant="success"><AlertDescription>{message}</AlertDescription></Alert> : null}
-      <form onSubmit={submit} className="grid gap-4">
-        <Field label="メールアドレス" htmlFor="login-email">
-          <Input id="login-email" type="email" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required />
-        </Field>
-        <Field label="パスワード" htmlFor="login-password">
-          <Input id="login-password" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
-        </Field>
-        {error ? <ErrorText>{error}</ErrorText> : null}
-        <Button type="submit" disabled={busy}>{busy ? 'ログイン中…' : 'ログイン'}</Button>
-      </form>
-      <Separator />
-      <div className="grid gap-2">
-        <p className="text-sm text-muted-foreground">アカウントがなくても、デモ用のゴルフ場で一連の流れを試せます。お金は動きません。</p>
-        <Button variant="outline" className="w-full" onClick={onDemo}>ログインせずにデモを見る</Button>
-      </div>
-    </Centered>
   )
 }
 

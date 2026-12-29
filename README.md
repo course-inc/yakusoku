@@ -24,8 +24,10 @@ yakusoku は DB を持ちません。配信は Tachyon Cloud Apps です。
 
 ### 認証
 
-1. 画面は Cognito public client（client secret なし）に `USER_PASSWORD_AUTH` でログインし、
-   access token を受け取ります。期限が近づくと refresh token で更新します。
+1. 画面は Cognito public client（client secret なし）で `USER_PASSWORD_AUTH` を開始します。
+   追加の本人確認が必要なときは、認証アプリ・SMS・メールの確認コードを `RespondToAuthChallenge` で送ります。
+   確認中のセッションは画面のメモリ内だけに保持します。ログインが完了してから access token を保存し、
+   期限が近づくと refresh token で更新します。
 2. API は `OIDC_ISSUER_URL` の discovery と JWKS で access token を検証します
    （`src/auth.rs`、courseboard と同じ実装）。署名・`iss`・`aud`/`client_id`・`exp`・`nbf`・`iat`
    を確認し、Cognito の ID token は拒否します。
